@@ -139,7 +139,7 @@ func (c *cmdFire) Run(e *cli.Env) error {
 		}
 		rec.Entries = append(rec.Entries, batch.Entry{
 			WorkspaceID: ws.ID,
-			Branch:      batch.BranchName(c.work),
+			Branch:      batch.BranchName(filepath.Base(c.work)),
 		})
 		if errSave := batch.SaveRecord(e.DataDir(), rec); errSave != nil {
 			return cmd.Errorf(c, "%w", errSave)

@@ -16,9 +16,11 @@ func TestBatch_BranchName(t *testing.T) {
 	testCases := []struct {
 		want, taskFile string
 	}{
-		{"agent/boilerplate", "tasks/agent/boilerplate.yaml"},
-		{"refactor/auth-system", "backlog/refactor/auth-system.yaml"},
+		{"tasks/agent/boilerplate", "tasks/agent/boilerplate.yaml"},
+		{"backlog/refactor/auth-system", "backlog/refactor/auth-system.yaml"},
 		{"ad-hoc-job", "ad-hoc-job.yaml"},
+		{"01-setup/task", "01-setup/task.yaml"},
+		{"02-api/task", "02-api/task.yaml"},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.want, func(t *testing.T) {

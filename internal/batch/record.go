@@ -61,15 +61,9 @@ type Entry struct {
 }
 
 // BranchName returns a branch name based on the task file path.
-// The name is derived from the task file's path.
+// The name is the task file path without the .yaml extension.
 func BranchName(taskFile string) string {
-	dir := filepath.Dir(taskFile)
-	base := strings.TrimSuffix(filepath.Base(taskFile), ".yaml")
-	parts := strings.Split(filepath.ToSlash(dir), "/")
-	if len(parts) > 1 {
-		return strings.Join(parts[1:], "/") + "/" + base
-	}
-	return base
+	return strings.TrimSuffix(filepath.ToSlash(taskFile), ".yaml")
 }
 
 // SaveRecord saves the batch work metadata to collect results when the tasks are done.
