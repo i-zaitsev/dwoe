@@ -93,7 +93,7 @@ func (c *cmdBatch) Run(e *cli.Env) error {
 	}
 
 	slog.Debug("cli: batch", "phase", "starting tasks")
-	ids, err := c.startAll(e, taskFiles)
+	ids, started, err := c.startAll(e, taskFiles)
 	if err != nil {
 		return err
 	}
@@ -114,7 +114,7 @@ func (c *cmdBatch) Run(e *cli.Env) error {
 
 	e.Print("Batch ID: %s\n", rec.ID)
 
-	return c.waitAll(e, manager, ids)
+	return c.waitAll(e, manager, started)
 }
 
 // resolveBatchRepo ensures that the repo used by each batch task is ready.
@@ -153,21 +153,23 @@ func (c *cmdBatch) resolveBatchRepo(taskFiles []string, dataDir, sourceDir strin
 
 // startAll starts all tasks defined in the dir.
 // Each created workspace is started in a detached mode.
-// The created IDs are returned to the caller.
-func (c *cmdBatch) startAll(e *cli.Env, taskFiles []string) ([]string, error) {
+// The IDs of all tasks are returned in order, including done tasks, so the batch record
+// stays aligned with the task files. The IDs of tasks that were actually started are
+// returned separately.
+func (c *cmdBatch) startAll(e *cli.Env, taskFiles []string) (ids, started []string, err error) {
 	slog.Debug("cli: batch", "phase", "start-all")
-	var ids []string
 	for _, tf := range taskFiles {
 		run := &cmdRun{taskPath: tf, detach: true}
-		if err := run.Run(e); err != nil {
-			if errors.Is(err, workspace.ErrWorkspaceDone) {
-				continue
+		if errRun := run.Run(e); errRun != nil {
+			if !errors.Is(errRun, workspace.ErrWorkspaceDone) {
+				return nil, nil, cmd.Errorf(c, "%w", errRun)
 			}
-			return nil, cmd.Errorf(c, "%w", err)
+		} else {
+			started = append(started, run.createdID)
 		}
 		ids = append(ids, run.createdID)
 	}
-	return ids, nil
+	return ids, started, nil
 }
 
 // waitAll waits for all tasks to complete.
