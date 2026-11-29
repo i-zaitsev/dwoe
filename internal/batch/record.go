@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/i-zaitsev/dwoe/internal/util"
 )
 
 // Record represents a batch of work.
@@ -78,7 +79,7 @@ func SaveRecord(dataDir string, rec *Record) error {
 	if err != nil {
 		return fmt.Errorf("batch save: %w", err)
 	}
-	return os.WriteFile(filepath.Join(dir, rec.ID+".json"), data, 0o644)
+	return util.WriteFileAtomic(filepath.Join(dir, rec.ID+".json"), data, 0o644)
 }
 
 // LoadRecord loads previously saved batch work metadata.
