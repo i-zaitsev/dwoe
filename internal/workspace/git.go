@@ -124,7 +124,8 @@ func MergeBranches(repoPath string, branches []string, message string) error {
 }
 
 // Collect applies workspace commits as patches onto a new branch in targetRepo.
-func Collect(workspaceDir, targetRepo, branch string) (int, error) {
+// The patches are applied in a temporary worktree, so the checkout of targetRepo stays as is.
+func Collect(workspaceDir, targetRepo, branch string) (n int, err error) {
 	slog.Info("git: collect", "workspace", workspaceDir, "repo", targetRepo, "branch", branch)
 
 	tmpDir, err := os.MkdirTemp("", "dwoe-patches-*")
@@ -141,19 +142,29 @@ func Collect(workspaceDir, targetRepo, branch string) (int, error) {
 		return 0, nil
 	}
 
-	if err := git("-C", targetRepo, "checkout", "-b", branch); err != nil {
-		return 0, fmt.Errorf("collect: %w", err)
+	if git("-C", targetRepo, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch) == nil {
+		return 0, fmt.Errorf("collect: branch %q already exists", branch)
 	}
 
-	args := append([]string{"-C", targetRepo, "am"}, patches...)
+	wtDir, err := os.MkdirTemp("", "dwoe-wt-*")
+	if err != nil {
+		return 0, fmt.Errorf("collect: %w", err)
+	}
+	defer os.RemoveAll(wtDir)
+
+	if err := git("-C", targetRepo, "worktree", "add", "-b", branch, wtDir, "HEAD"); err != nil {
+		return 0, fmt.Errorf("collect: %w", err)
+	}
+	defer func() {
+		_ = git("-C", targetRepo, "worktree", "remove", "--force", wtDir)
+		if err != nil {
+			_ = git("-C", targetRepo, "branch", "-D", branch)
+		}
+	}()
+
+	args := append([]string{"-C", wtDir, "am", "--3way"}, patches...)
 	if err := git(args...); err != nil {
-		_ = git("-C", targetRepo, "am", "--abort")
-		_ = git("-C", targetRepo, "checkout", "-")
-		_ = git("-C", targetRepo, "branch", "-D", branch)
-		return 0, fmt.Errorf("collect: %w", err)
-	}
-
-	if err := git("-C", targetRepo, "checkout", "-"); err != nil {
+		_ = git("-C", wtDir, "am", "--abort")
 		return 0, fmt.Errorf("collect: %w", err)
 	}
 
