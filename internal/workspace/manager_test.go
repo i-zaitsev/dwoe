@@ -831,6 +831,29 @@ func TestManager_Wait_WritesSentinel(t *testing.T) {
 	assert.True(t, sen.Match(cfg))
 }
 
+func TestManager_Wait_afterSyncFinished_returnsStoredCode(t *testing.T) {
+	t.Parallel()
+	ts := newTestSetup(t)
+	srcDir := t.TempDir()
+	basePath := ts.setWorkspace(t, "ws-1", StatusRunning,
+		withFullDocker(),
+		withConfig("name: sentinel-task\nsource:\n  local_path: "+srcDir+"\n"),
+	)
+	ts.docker.InspectContainerFn = func(context.Context, string) (docker.ContainerInfo, error) {
+		return docker.ContainerInfo{Status: "exited", ExitCode: 0}, nil
+	}
+
+	assert.ErrVal(t, ts.manager.Sync(context.Background(), "ws-1")).Nil().Fatal()
+	code, err := ts.manager.Wait(context.Background(), "ws-1")
+
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Zero(t, code)
+	ws := ts.state.Data["ws-1"]
+	assert.NotNil(t, ws.ExitCode)
+	assert.Zero(t, *ws.ExitCode)
+	assert.PathExists(t, filepath.Join(basePath, ".dwoe-done"))
+}
+
 func TestManager_Wait_NoSentinelOnFailure(t *testing.T) {
 	t.Parallel()
 	ts := newTestSetup(t)

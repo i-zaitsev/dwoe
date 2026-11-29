@@ -593,6 +593,9 @@ func (m *Manager) Wait(ctx context.Context, id string) (int, error) {
 
 	agentID, err := m.getAgentID(id)
 	if err != nil {
+		if stored, errLoad := m.state.Load(id); errLoad == nil && stored.ExitCode != nil {
+			return *stored.ExitCode, nil
+		}
 		return 0, fmt.Errorf("wait: agent ID: %w", err)
 	}
 
@@ -608,27 +611,35 @@ func (m *Manager) Wait(ctx context.Context, id string) (int, error) {
 		return code, nil
 	}
 
-	ws.ExitCode = &code
-	if code != 0 {
-		ws.ErrorMsg = fmt.Sprintf("exit code %d", code)
-	}
-
-	setFinishedWithCode(ws, code)
+	finishRun(ws, code)
 
 	if errSave := m.state.Save(ws); errSave != nil {
 		slog.Error("wait: save state", "err", errSave)
 	}
 
-	if code == 0 {
-		if cfgTask, errCfg := loadConfig(ws.BasePath); errCfg == nil {
-			sen := sentinel.FromConfig(cfgTask)
-			if errWrite := sen.Write(ws.BasePath); errWrite != nil {
-				slog.Warn("wait: write sentinel", "err", errWrite)
-			}
-		}
-	}
-
 	return code, nil
+}
+
+// finishRun records the outcome of a finished run: exit code, error message,
+// status and, for a successful run, the done sentinel.
+func finishRun(ws *state.Workspace, code int) {
+	ws.ExitCode = &code
+	if code != 0 {
+		ws.ErrorMsg = fmt.Sprintf("exit code %d", code)
+	}
+	setFinishedWithCode(ws, code)
+
+	if code != 0 {
+		return
+	}
+	cfgTask, err := loadConfig(ws.BasePath)
+	if err != nil {
+		return
+	}
+	sen := sentinel.FromConfig(cfgTask)
+	if err := sen.Write(ws.BasePath); err != nil {
+		slog.Warn("finish run: write sentinel", "err", err)
+	}
 }
 
 // Sync updates the workspace information.
@@ -663,7 +674,7 @@ func (m *Manager) Sync(ctx context.Context, id string) error {
 		return nil
 	}
 
-	setFinishedWithCode(ws, info.ExitCode)
+	finishRun(ws, info.ExitCode)
 	m.teardownContainers(ctx, ws)
 	return m.state.Save(ws)
 }
