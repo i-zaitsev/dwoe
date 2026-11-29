@@ -964,3 +964,30 @@ func TestManager_Refine_ReturnsChild(t *testing.T) {
 	assert.PathExists(t, child.WorkFile("prompt.txt"))
 	assert.PathExists(t, child.WorkFile(".git", "HEAD"))
 }
+
+func TestManager_uniqueName(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		existing  []string
+		requested string
+		want      string
+	}{
+		{name: "free", requested: "job", want: "job"},
+		{name: "taken", existing: []string{"job"}, requested: "job", want: "job-1"},
+		{name: "suffix_collision", existing: []string{"job", "job-2"}, requested: "job", want: "job-1"},
+		{name: "next_suffix", existing: []string{"job", "job-1"}, requested: "job", want: "job-2"},
+		{name: "prefix_only", existing: []string{"jobs"}, requested: "job", want: "job"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ts := newTestSetup(t)
+			for i, name := range tt.existing {
+				ts.setWorkspace(t, fmt.Sprintf("ws-%d", i), StatusCompleted, withName(name))
+			}
+
+			assert.Eq(t, ts.manager.uniqueName(tt.requested), tt.want)
+		})
+	}
+}

@@ -171,7 +171,7 @@ func (m *Manager) uniqueName(requested string) string {
 		for {
 			taken := false
 			for _, ws := range existing {
-				if ws.Name == requested {
+				if ws.Name == uniq {
 					taken = true
 					break
 				}
@@ -187,16 +187,19 @@ func (m *Manager) uniqueName(requested string) string {
 	// if already taken, e.g., the task was executed before; append
 	// suffix to avoid name collision or naming into a random string
 	existing, _ := m.state.List()
-	var same []string
+	names := make(map[string]bool, len(existing))
 	for _, ws := range existing {
-		if strings.HasPrefix(ws.Name, requested) {
-			same = append(same, ws.Name)
+		names[ws.Name] = true
+	}
+	if !names[requested] {
+		return requested
+	}
+	for n := 1; ; n++ {
+		candidate := fmt.Sprintf("%s-%d", requested, n)
+		if !names[candidate] {
+			return candidate
 		}
 	}
-	if len(same) > 0 {
-		return fmt.Sprintf("%s-%d", requested, len(same))
-	}
-	return requested
 }
 
 // initDirs creates the standard subdirectory layout under basePath:
