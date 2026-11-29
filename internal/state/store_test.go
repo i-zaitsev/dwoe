@@ -5,6 +5,7 @@
 package state
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -166,4 +167,60 @@ func TestStore_Load_rejectsV1(t *testing.T) {
 	_, err := store.Load("ws-1")
 	assert.ErrVal(t, err).NotNil().Fatal()
 	assert.Eq(t, strings.Contains(err.Error(), "dwoe-migrate"), true)
+}
+
+func TestStore_Update_missingID_returnsNotFound(t *testing.T) {
+	t.Parallel()
+
+	store := NewStore(t.TempDir())
+
+	called := false
+	err := store.Update("nonexistent", func(*Workspace) error {
+		called = true
+		return nil
+	})
+
+	var nf *NotFoundError
+	assert.True(t, errors.As(err, &nf))
+	assert.Eq(t, nf.ID, "nonexistent")
+	assert.True(t, !called)
+	list, errList := store.List()
+	assert.ErrVal(t, errList).Nil().Fatal()
+	assert.Eq(t, len(list), 0)
+}
+
+func TestStore_Update_concurrentStores_keepsBothFields(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	assert.ErrVal(t, NewStore(dir).Save(&Workspace{ID: "ws-1"})).Nil().Fatal()
+	n := 50
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		store := NewStore(dir)
+		for i := 0; i < n; i++ {
+			assert.ErrVal(t, store.Update("ws-1", func(ws *Workspace) error {
+				ws.ErrorMsg = "failed"
+				return nil
+			})).Nil()
+		}
+	})
+	wg.Go(func() {
+		store := NewStore(dir)
+		for i := 0; i < n; i++ {
+			assert.ErrVal(t, store.Update("ws-1", func(ws *Workspace) error {
+				code := 3
+				ws.ExitCode = &code
+				return nil
+			})).Nil()
+		}
+	})
+	wg.Wait()
+
+	got, err := NewStore(dir).Load("ws-1")
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Eq(t, got.ErrorMsg, "failed")
+	assert.NotNil(t, got.ExitCode)
+	assert.Eq(t, *got.ExitCode, 3)
 }

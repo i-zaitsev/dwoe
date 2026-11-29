@@ -564,7 +564,7 @@ func (m *Manager) Cleanup(ctx context.Context, id string) error {
 	}
 
 	errs := m.teardownContainers(ctx, ws.Workspace)
-	errs = append(errs, m.state.Save(ws.Workspace))
+	errs = append(errs, m.state.Update(id, clearDockerIDs))
 
 	if errAll := errors.Join(errs...); errAll != nil {
 		return fmt.Errorf("workspace: cleanup: %w", errAll)
@@ -606,15 +606,13 @@ func (m *Manager) Wait(ctx context.Context, id string) (int, error) {
 		return 0, fmt.Errorf("wait: container: %w", err)
 	}
 
-	ws, errLoad := m.state.Load(id)
-	if errLoad != nil {
-		return code, nil
-	}
-
-	finishRun(ws, code)
-
-	if errSave := m.state.Save(ws); errSave != nil {
-		slog.Error("wait: save state", "err", errSave)
+	errUpdate := m.state.Update(id, func(ws *state.Workspace) error {
+		finishRun(ws, code)
+		return nil
+	})
+	var errNotFound *state.NotFoundError
+	if errUpdate != nil && !errors.As(errUpdate, &errNotFound) {
+		slog.Error("wait: save state", "err", errUpdate)
 	}
 
 	return code, nil
@@ -658,25 +656,39 @@ func (m *Manager) Sync(ctx context.Context, id string) error {
 
 	agentID, ok := ws.ContainerIDs["agent"]
 	if !ok || agentID == "" {
-		markFailed(ws)
-		return m.state.Save(ws)
+		return m.state.Update(id, markFailedUpdate)
 	}
 
 	info, err := m.cli.InspectContainer(ctx, agentID)
 	if err != nil {
 		slog.Warn("sync: inspect failed, marking as failed", "id", id, "err", err)
 		m.teardownContainers(ctx, ws)
-		markFailed(ws)
-		return m.state.Save(ws)
+		return m.state.Update(id, func(ws *state.Workspace) error {
+			markFailed(ws)
+			return clearDockerIDs(ws)
+		})
 	}
 
 	if info.Status == StatusRunning {
 		return nil
 	}
 
-	finishRun(ws, info.ExitCode)
 	m.teardownContainers(ctx, ws)
-	return m.state.Save(ws)
+	return m.state.Update(id, func(ws *state.Workspace) error {
+		finishRun(ws, info.ExitCode)
+		return clearDockerIDs(ws)
+	})
+}
+
+func clearDockerIDs(ws *state.Workspace) error {
+	ws.ContainerIDs = nil
+	ws.NetworkID = ""
+	return nil
+}
+
+func markFailedUpdate(ws *state.Workspace) error {
+	markFailed(ws)
+	return nil
 }
 
 func setFinishedWithCode(ws *state.Workspace, code int) {
