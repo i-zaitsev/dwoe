@@ -490,3 +490,56 @@ func TestCollect_DirtyTarget_leavesCheckoutAlone(t *testing.T) {
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Eq(t, string(data), "original\nlocal edit")
 }
+
+func TestCollect_UncommittedWork(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		prepare func(t *testing.T, dir string)
+		wantErr bool
+	}{
+		{
+			name: "staged_tracked_change_fails",
+			prepare: func(t *testing.T, dir string) {
+				testutil.WriteFile(t, filepath.Join(dir, "file.txt"), "changed")
+				mustGit(t, "-C", dir, "add", "file.txt")
+			},
+			wantErr: true,
+		},
+		{
+			name: "modified_tracked_file_fails",
+			prepare: func(t *testing.T, dir string) {
+				testutil.WriteFile(t, filepath.Join(dir, "file.txt"), "changed")
+			},
+			wantErr: true,
+		},
+		{
+			name: "untracked_file_only_ok",
+			prepare: func(t *testing.T, dir string) {
+				testutil.WriteFile(t, filepath.Join(dir, "PROGRESS.md"), "notes")
+			},
+		},
+		{
+			name:    "clean_ok",
+			prepare: func(*testing.T, string) {},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			wsDir := initTestRepo(t, "Agent", "agent@test.dev")
+			tc.prepare(t, wsDir)
+			targetDir := initTestRepo(t, "Owner", "owner@test.dev")
+
+			n, err := Collect(wsDir, targetDir, "agent/work")
+
+			if tc.wantErr {
+				assert.ErrVal(t, err).NotNil().Fatal()
+				assert.Contains(t, err.Error(), "uncommitted changes")
+				return
+			}
+			assert.ErrVal(t, err).Nil().Fatal()
+			assert.Zero(t, n)
+		})
+	}
+}

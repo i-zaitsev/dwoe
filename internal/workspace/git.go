@@ -139,6 +139,13 @@ func Collect(workspaceDir, targetRepo, branch string) (n int, err error) {
 		return 0, fmt.Errorf("collect: %w", err)
 	}
 	if len(patches) == 0 {
+		status, err := gitOutput("-C", workspaceDir, "status", "--porcelain", "--untracked-files=no")
+		if err != nil {
+			return 0, fmt.Errorf("collect: %w", err)
+		}
+		if status != "" {
+			return 0, fmt.Errorf("collect: workspace has uncommitted changes:\n%s", status)
+		}
 		return 0, nil
 	}
 
