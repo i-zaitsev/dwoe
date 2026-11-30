@@ -84,6 +84,7 @@ func (c *cmdRun) Run(e *cli.Env) error {
 	if err != nil {
 		return cmd.Errorf(c, "%w", err)
 	}
+	c.createdID = ws.ID
 	if ws.Done {
 		e.Print("Workspace already done: %s\n", ws.Name)
 		e.Print("- ID: %s\n", ws.ID)
@@ -92,7 +93,6 @@ func (c *cmdRun) Run(e *cli.Env) error {
 		e.Print("Delete the sentinel file to force resume:\n%s/.dwoe-done\n", ws.BasePath)
 		return workspace.ErrWorkspaceDone
 	}
-	c.createdID = ws.ID
 
 	slog.Debug("run: starting workspace", "id", ws.ID)
 	err = manager.Start(ctx, ws.ID)

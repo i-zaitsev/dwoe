@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/i-zaitsev/dwoe/internal/util"
 )
 
 // Record represents a batch of work.
@@ -61,15 +62,9 @@ type Entry struct {
 }
 
 // BranchName returns a branch name based on the task file path.
-// The name is derived from the task file's path.
+// The name is the task file path without the .yaml extension.
 func BranchName(taskFile string) string {
-	dir := filepath.Dir(taskFile)
-	base := strings.TrimSuffix(filepath.Base(taskFile), ".yaml")
-	parts := strings.Split(filepath.ToSlash(dir), "/")
-	if len(parts) > 1 {
-		return strings.Join(parts[1:], "/") + "/" + base
-	}
-	return base
+	return strings.TrimSuffix(filepath.ToSlash(taskFile), ".yaml")
 }
 
 // SaveRecord saves the batch work metadata to collect results when the tasks are done.
@@ -84,7 +79,7 @@ func SaveRecord(dataDir string, rec *Record) error {
 	if err != nil {
 		return fmt.Errorf("batch save: %w", err)
 	}
-	return os.WriteFile(filepath.Join(dir, rec.ID+".json"), data, 0o644)
+	return util.WriteFileAtomic(filepath.Join(dir, rec.ID+".json"), data, 0o644)
 }
 
 // LoadRecord loads previously saved batch work metadata.

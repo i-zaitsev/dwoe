@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/i-zaitsev/dwoe/internal/batch"
 	"github.com/i-zaitsev/dwoe/internal/config"
 	"github.com/i-zaitsev/dwoe/internal/testutil"
 	"github.com/i-zaitsev/pkg/assert"
@@ -104,6 +105,42 @@ func TestBatchCmd_Run_PartialFailure(t *testing.T) {
 	assert.ContainsAll(t, out,
 		"Summary: 2 total,",
 		"1 failed",
+	)
+}
+
+func TestBatchCmd_Run_DoneTask_KeepsRecordAligned(t *testing.T) {
+	t.Parallel()
+	setup := newCmdTestSetup(t)
+	srcDir := t.TempDir()
+	doneFile := createDoneWorkspaceTask(t, setup)
+	batchDir := filepath.Dir(doneFile)
+	testutil.WriteTaskFile(t, filepath.Join(batchDir, "z-beta.yaml"), &config.Task{
+		Name:   "beta",
+		Source: config.Source{LocalPath: srcDir},
+	})
+
+	cmd := &cmdBatch{
+		dir: batchDir,
+		loadConfig: func(taskPath, _ string) (*config.Task, error) {
+			return &config.Task{
+				Name:   filepath.Base(taskPath),
+				Source: config.Source{LocalPath: srcDir},
+			}, nil
+		},
+		ensureRepo: func(_, _, _ string) error { return nil },
+	}
+
+	assert.ErrVal(t, cmd.Run(setup.env)).Nil().Fatal()
+
+	recs, err := batch.ReadRecords(setup.env.DataDir(), "")
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Len(t, recs, 1)
+	assert.Len(t, recs[0].Entries, 2)
+	assert.Eq(t, recs[0].Entries[0].WorkspaceID, "ws-done")
+	assert.NotEq(t, recs[0].Entries[1].WorkspaceID, "ws-done")
+	assert.NotZero(t, recs[0].Entries[1].WorkspaceID)
+	assert.ContainsAll(t, setup.stdout.String(),
+		"Summary: 1 total, 1 completed, 0 failed",
 	)
 }
 

@@ -41,4 +41,5 @@ type StateStore interface {
 	List() ([]*state.Workspace, error)
 	Delete(id string) error
 	UpdateStatus(id, status string) error
+	Update(id string, fn func(*state.Workspace) error) error
 }

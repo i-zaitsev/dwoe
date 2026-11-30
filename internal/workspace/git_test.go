@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/i-zaitsev/dwoe/internal/config/provider"
@@ -427,4 +428,118 @@ func addCommit(t *testing.T, dir, file, content, msg string) {
 	testutil.WriteFile(t, filepath.Join(dir, file), content)
 	mustGit(t, "-C", dir, "add", ".")
 	mustGit(t, "-C", dir, "commit", "-m", msg)
+}
+
+func TestCollect_Concurrent_allBranchesCreated(t *testing.T) {
+	t.Parallel()
+
+	targetDir := initTestRepo(t, "Owner", "owner@test.dev")
+	const count = 3
+	branches := make([]string, count)
+	wsDirs := make([]string, count)
+	for i := range count {
+		branches[i] = fmt.Sprintf("agent/b%d", i)
+		wsDirs[i] = initTestRepo(t, "Agent", "agent@test.dev")
+		addCommit(t, wsDirs[i], fmt.Sprintf("f%d.go", i), "package main", fmt.Sprintf("Work %d", i))
+	}
+
+	var wg sync.WaitGroup
+	errs := make([]error, count)
+	for i := range count {
+		wg.Go(func() {
+			_, errs[i] = Collect(wsDirs[i], targetDir, branches[i])
+		})
+	}
+	wg.Wait()
+
+	for i := range count {
+		assert.ErrVal(t, errs[i]).Nil().Fatal()
+		out, err := gitOutput("-C", targetDir, "log", "--format=%s", "main.."+branches[i])
+		assert.ErrVal(t, err).Nil().Fatal()
+		assert.Eq(t, strings.TrimSpace(out), fmt.Sprintf("Work %d", i))
+	}
+	head, err := gitOutput("-C", targetDir, "rev-parse", "--abbrev-ref", "HEAD")
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Eq(t, strings.TrimSpace(head), "main")
+}
+
+func TestCollect_DirtyTarget_leavesCheckoutAlone(t *testing.T) {
+	t.Parallel()
+
+	wsDir := initTestRepo(t, "Agent", "agent@test.dev")
+	addCommit(t, wsDir, "file.txt", "agent", "Edit file")
+	targetDir := initTestRepo(t, "Owner", "owner@test.dev")
+	filePath := filepath.Join(targetDir, "file.txt")
+	f, err := os.OpenFile(filePath, os.O_APPEND|os.O_WRONLY, 0o644)
+	assert.ErrVal(t, err).Nil().Fatal()
+	_, err = f.WriteString("\nlocal edit")
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.ErrVal(t, f.Close()).Nil().Fatal()
+
+	n, err := Collect(wsDir, targetDir, "agent/edit")
+
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Eq(t, n, 1)
+	head, err := gitOutput("-C", targetDir, "rev-parse", "--abbrev-ref", "HEAD")
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Eq(t, strings.TrimSpace(head), "main")
+	statusOut, err := exec.Command("git", "-C", targetDir, "status", "--porcelain").Output()
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Eq(t, strings.TrimRight(string(statusOut), "\n"), " M file.txt")
+	data, err := os.ReadFile(filePath)
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Eq(t, string(data), "original\nlocal edit")
+}
+
+func TestCollect_UncommittedWork(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		prepare func(t *testing.T, dir string)
+		wantErr bool
+	}{
+		{
+			name: "staged_tracked_change_fails",
+			prepare: func(t *testing.T, dir string) {
+				testutil.WriteFile(t, filepath.Join(dir, "file.txt"), "changed")
+				mustGit(t, "-C", dir, "add", "file.txt")
+			},
+			wantErr: true,
+		},
+		{
+			name: "modified_tracked_file_fails",
+			prepare: func(t *testing.T, dir string) {
+				testutil.WriteFile(t, filepath.Join(dir, "file.txt"), "changed")
+			},
+			wantErr: true,
+		},
+		{
+			name: "untracked_file_only_ok",
+			prepare: func(t *testing.T, dir string) {
+				testutil.WriteFile(t, filepath.Join(dir, "PROGRESS.md"), "notes")
+			},
+		},
+		{
+			name:    "clean_ok",
+			prepare: func(*testing.T, string) {},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			wsDir := initTestRepo(t, "Agent", "agent@test.dev")
+			tc.prepare(t, wsDir)
+			targetDir := initTestRepo(t, "Owner", "owner@test.dev")
+
+			n, err := Collect(wsDir, targetDir, "agent/work")
+
+			if tc.wantErr {
+				assert.ErrVal(t, err).NotNil().Fatal()
+				assert.Contains(t, err.Error(), "uncommitted changes")
+				return
+			}
+			assert.ErrVal(t, err).Nil().Fatal()
+			assert.Zero(t, n)
+		})
+	}
 }

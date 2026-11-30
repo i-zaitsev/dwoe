@@ -171,7 +171,7 @@ func (m *Manager) uniqueName(requested string) string {
 		for {
 			taken := false
 			for _, ws := range existing {
-				if ws.Name == requested {
+				if ws.Name == uniq {
 					taken = true
 					break
 				}
@@ -187,16 +187,19 @@ func (m *Manager) uniqueName(requested string) string {
 	// if already taken, e.g., the task was executed before; append
 	// suffix to avoid name collision or naming into a random string
 	existing, _ := m.state.List()
-	var same []string
+	names := make(map[string]bool, len(existing))
 	for _, ws := range existing {
-		if strings.HasPrefix(ws.Name, requested) {
-			same = append(same, ws.Name)
+		names[ws.Name] = true
+	}
+	if !names[requested] {
+		return requested
+	}
+	for n := 1; ; n++ {
+		candidate := fmt.Sprintf("%s-%d", requested, n)
+		if !names[candidate] {
+			return candidate
 		}
 	}
-	if len(same) > 0 {
-		return fmt.Sprintf("%s-%d", requested, len(same))
-	}
-	return requested
 }
 
 // initDirs creates the standard subdirectory layout under basePath:
@@ -564,7 +567,7 @@ func (m *Manager) Cleanup(ctx context.Context, id string) error {
 	}
 
 	errs := m.teardownContainers(ctx, ws.Workspace)
-	errs = append(errs, m.state.Save(ws.Workspace))
+	errs = append(errs, m.state.Update(id, clearDockerIDs))
 
 	if errAll := errors.Join(errs...); errAll != nil {
 		return fmt.Errorf("workspace: cleanup: %w", errAll)
@@ -593,6 +596,9 @@ func (m *Manager) Wait(ctx context.Context, id string) (int, error) {
 
 	agentID, err := m.getAgentID(id)
 	if err != nil {
+		if stored, errLoad := m.state.Load(id); errLoad == nil && stored.ExitCode != nil {
+			return *stored.ExitCode, nil
+		}
 		return 0, fmt.Errorf("wait: agent ID: %w", err)
 	}
 
@@ -603,32 +609,38 @@ func (m *Manager) Wait(ctx context.Context, id string) (int, error) {
 		return 0, fmt.Errorf("wait: container: %w", err)
 	}
 
-	ws, errLoad := m.state.Load(id)
-	if errLoad != nil {
-		return code, nil
+	errUpdate := m.state.Update(id, func(ws *state.Workspace) error {
+		finishRun(ws, code)
+		return nil
+	})
+	var errNotFound *state.NotFoundError
+	if errUpdate != nil && !errors.As(errUpdate, &errNotFound) {
+		slog.Error("wait: save state", "err", errUpdate)
 	}
 
+	return code, nil
+}
+
+// finishRun records the outcome of a finished run: exit code, error message,
+// status and, for a successful run, the done sentinel.
+func finishRun(ws *state.Workspace, code int) {
 	ws.ExitCode = &code
 	if code != 0 {
 		ws.ErrorMsg = fmt.Sprintf("exit code %d", code)
 	}
-
 	setFinishedWithCode(ws, code)
 
-	if errSave := m.state.Save(ws); errSave != nil {
-		slog.Error("wait: save state", "err", errSave)
+	if code != 0 {
+		return
 	}
-
-	if code == 0 {
-		if cfgTask, errCfg := loadConfig(ws.BasePath); errCfg == nil {
-			sen := sentinel.FromConfig(cfgTask)
-			if errWrite := sen.Write(ws.BasePath); errWrite != nil {
-				slog.Warn("wait: write sentinel", "err", errWrite)
-			}
-		}
+	cfgTask, err := loadConfig(ws.BasePath)
+	if err != nil {
+		return
 	}
-
-	return code, nil
+	sen := sentinel.FromConfig(cfgTask)
+	if err := sen.Write(ws.BasePath); err != nil {
+		slog.Warn("finish run: write sentinel", "err", err)
+	}
 }
 
 // Sync updates the workspace information.
@@ -647,25 +659,39 @@ func (m *Manager) Sync(ctx context.Context, id string) error {
 
 	agentID, ok := ws.ContainerIDs["agent"]
 	if !ok || agentID == "" {
-		markFailed(ws)
-		return m.state.Save(ws)
+		return m.state.Update(id, markFailedUpdate)
 	}
 
 	info, err := m.cli.InspectContainer(ctx, agentID)
 	if err != nil {
 		slog.Warn("sync: inspect failed, marking as failed", "id", id, "err", err)
 		m.teardownContainers(ctx, ws)
-		markFailed(ws)
-		return m.state.Save(ws)
+		return m.state.Update(id, func(ws *state.Workspace) error {
+			markFailed(ws)
+			return clearDockerIDs(ws)
+		})
 	}
 
 	if info.Status == StatusRunning {
 		return nil
 	}
 
-	setFinishedWithCode(ws, info.ExitCode)
 	m.teardownContainers(ctx, ws)
-	return m.state.Save(ws)
+	return m.state.Update(id, func(ws *state.Workspace) error {
+		finishRun(ws, info.ExitCode)
+		return clearDockerIDs(ws)
+	})
+}
+
+func clearDockerIDs(ws *state.Workspace) error {
+	ws.ContainerIDs = nil
+	ws.NetworkID = ""
+	return nil
+}
+
+func markFailedUpdate(ws *state.Workspace) error {
+	markFailed(ws)
+	return nil
 }
 
 func setFinishedWithCode(ws *state.Workspace, code int) {

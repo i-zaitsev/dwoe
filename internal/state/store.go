@@ -115,6 +115,26 @@ func (s *Store) Load(id string) (*Workspace, error) {
 	return result, err
 }
 
+// Update applies fn to the stored workspace and saves the result in one
+// locked step. Returns a NotFoundError if the workspace does not exist.
+func (s *Store) Update(id string, fn func(*Workspace) error) error {
+	slog.Debug("state: update", "id", id)
+	return s.withLock(func() error {
+		f, err := s.readFile()
+		if err != nil {
+			return err
+		}
+		ws, ok := f.Workspaces[id]
+		if !ok {
+			return &NotFoundError{ID: id}
+		}
+		if errFn := fn(ws); errFn != nil {
+			return errFn
+		}
+		return s.writeFile(f)
+	})
+}
+
 // List returns all workspace states.
 func (s *Store) List() ([]*Workspace, error) {
 	slog.Debug("state: list")

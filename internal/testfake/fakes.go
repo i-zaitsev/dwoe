@@ -177,6 +177,14 @@ func (f *FakeState) UpdateStatus(id, status string) error {
 	return nil
 }
 
+func (f *FakeState) Update(id string, fn func(*state.Workspace) error) error {
+	ws, ok := f.Data[id]
+	if !ok {
+		return &state.NotFoundError{ID: id}
+	}
+	return fn(ws)
+}
+
 // CreateWorkspace creates a minimal workspace directory and returns its state.
 func CreateWorkspace(t *testing.T, dir, id, name, status string) *state.Workspace {
 	t.Helper()

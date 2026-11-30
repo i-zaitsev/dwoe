@@ -6,6 +6,7 @@ package commands
 
 import (
 	"log/slog"
+	"sync"
 
 	"github.com/i-zaitsev/dwoe/internal/batch"
 	"github.com/i-zaitsev/dwoe/internal/cli"
@@ -119,7 +120,10 @@ func (c *cmdCollect) runBatch(e *cli.Env) error {
 
 	e.Print("Started collecting workspaces:\n")
 
+	var mu sync.Mutex
 	results, err := batchinfo.Collect(e, rec, func(ws *workspace.Workspace, entry batch.Entry) (int, error) {
+		mu.Lock()
+		defer mu.Unlock()
 		return c.collect(ws.WorkDir(), rec.SourceDir, entry.Branch)
 	})
 	if err != nil {

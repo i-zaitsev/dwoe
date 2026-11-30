@@ -831,6 +831,29 @@ func TestManager_Wait_WritesSentinel(t *testing.T) {
 	assert.True(t, sen.Match(cfg))
 }
 
+func TestManager_Wait_afterSyncFinished_returnsStoredCode(t *testing.T) {
+	t.Parallel()
+	ts := newTestSetup(t)
+	srcDir := t.TempDir()
+	basePath := ts.setWorkspace(t, "ws-1", StatusRunning,
+		withFullDocker(),
+		withConfig("name: sentinel-task\nsource:\n  local_path: "+srcDir+"\n"),
+	)
+	ts.docker.InspectContainerFn = func(context.Context, string) (docker.ContainerInfo, error) {
+		return docker.ContainerInfo{Status: "exited", ExitCode: 0}, nil
+	}
+
+	assert.ErrVal(t, ts.manager.Sync(context.Background(), "ws-1")).Nil().Fatal()
+	code, err := ts.manager.Wait(context.Background(), "ws-1")
+
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Zero(t, code)
+	ws := ts.state.Data["ws-1"]
+	assert.NotNil(t, ws.ExitCode)
+	assert.Zero(t, *ws.ExitCode)
+	assert.PathExists(t, filepath.Join(basePath, ".dwoe-done"))
+}
+
 func TestManager_Wait_NoSentinelOnFailure(t *testing.T) {
 	t.Parallel()
 	ts := newTestSetup(t)
@@ -940,4 +963,31 @@ func TestManager_Refine_ReturnsChild(t *testing.T) {
 	assert.Eq(t, child.Config.Agent.TaskPrompt, "refine prompt")
 	assert.PathExists(t, child.WorkFile("prompt.txt"))
 	assert.PathExists(t, child.WorkFile(".git", "HEAD"))
+}
+
+func TestManager_uniqueName(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		existing  []string
+		requested string
+		want      string
+	}{
+		{name: "free", requested: "job", want: "job"},
+		{name: "taken", existing: []string{"job"}, requested: "job", want: "job-1"},
+		{name: "suffix_collision", existing: []string{"job", "job-2"}, requested: "job", want: "job-1"},
+		{name: "next_suffix", existing: []string{"job", "job-1"}, requested: "job", want: "job-2"},
+		{name: "prefix_only", existing: []string{"jobs"}, requested: "job", want: "job"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ts := newTestSetup(t)
+			for i, name := range tt.existing {
+				ts.setWorkspace(t, fmt.Sprintf("ws-%d", i), StatusCompleted, withName(name))
+			}
+
+			assert.Eq(t, ts.manager.uniqueName(tt.requested), tt.want)
+		})
+	}
 }
