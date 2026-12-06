@@ -44,7 +44,6 @@ When `dwoe` starts a task, it creates a workspace under `~/.dwoe/workspaces/{id}
 
 ```
 {id}/
-├── CLAUDE.md               # agent guidelines
 ├── config.yaml             # saved task config
 ├── logs
 │   ├── agent               # /logs in the container
@@ -52,8 +51,8 @@ When `dwoe` starts a task, it creates a workspace under `~/.dwoe/workspaces/{id}
 │   └── proxy               # /var/log/squid in the proxy container
 │       └── access.log
 ├── proxy
-│   ├── allowlist.txt       # (ro) /etc/squid/squid.conf
-│   └── squid.conf          # (ro) /etc/squid/allowlist.txt
+│   ├── allowlist.txt       # (ro) /etc/squid/allowlist.txt
+│   └── squid.conf          # (ro) /etc/squid/squid.conf
 ├── settings.json           # (ro) Claude Code permissions
 └── workspace               # /workspace in the container
     ├── CLAUDE.md
@@ -62,7 +61,7 @@ When `dwoe` starts a task, it creates a workspace under `~/.dwoe/workspaces/{id}
     └── task.md
 ```
 
-The location of workspaces can be changed with `datadir` config option.
+The location of workspaces can be changed with the `--datadir` flag.
 
 ## Commands: `run` vs `fire`
 

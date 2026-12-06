@@ -15,13 +15,13 @@ The CLI starts and manages worker containers, stores workspace data under the co
 ## Repository Layout
 
 - `cmd/`: CLI entry points. Keep entry points like `cmd/dwoe/dwoe.go` and `cmd/web/web.go` thin and delegate behavior to packages.
-- `internal/`: application packages for CLI, Docker, workspace, state, config, logging, migrations, and utilities.
+- `internal/`: application packages for CLI, agent, sandbox, Docker, run, workspace, state, task, logging, migrations, and utilities.
 - `internal/schema/`: stream-json schema code and tests; fixtures live in `schematest`.
 - `pkg/hio/`: the web dashboard, independent of dwoe: HTML pages with htmx, a JSON API under `/api/v1`, middleware, and SSE log streaming. It must not import `internal/`.
   - `pkg/hio/data/`: the types and model interfaces the dashboard reads (no HTTP, no HTML).
   - `pkg/hio/config/`: server flags and the runtime environment (`Config`, `Env`).
   - `pkg/hio/ui/`: embedded templates (`layout/`, `pages/`, `partials/`) and static files. htmx attributes belong in `layout/` and `partials/` only.
-- `web/`: connects `pkg/hio` to dwoe: implements the `data` models over the workspace manager and runs the server for `dwoe web` and `cmd/web`.
+- `web/`: connects `pkg/hio` to dwoe: implements the `data` models over the read-only run viewer and runs the server for `dwoe web` and `cmd/web`.
 - `docker/`: Dockerfiles for default agent and proxy images.
 - `examples/`: walkthrough projects and task YAML examples.
 - `test/integration/`: integration tests, Docker-backed fixtures, and integration testdata.
@@ -114,9 +114,11 @@ When running in the `/iterator` mode, this is a guided, step-by-step development
 
 The project uses `.golangci.yml` with `errcheck`, `govet`, `staticcheck`, `unused`, `gosimple`, `ineffassign`, `gocritic`, `revive`, and `depguard`. Fix lint findings rather than suppressing them unless there is a specific reason.
 
-`depguard` enforces two rules:
+`depguard` enforces four rules:
 - `hio-independent-of-dwoe`: `pkg/hio` must not import `internal/` or `web/`.
 - `hio-data-transport-free`: `pkg/hio/data` (non-test files) must not import `net/http`, `html/template`, or `text/template`.
+- `docker-only-in-runtime`: only `internal/docker` and `test/integration` may import `github.com/moby/moby`; everything else uses `sandbox.Runtime`.
+- `web-reads-only`: `web/` must not import `internal/docker` or `internal/sandbox`; it reads runs through `run.Viewer`.
 
 `make lint` runs golangci-lint with the Go toolchain from `go.mod` (`LINT_TOOLCHAIN` in `Makefile`), so it needs network once to fetch that toolchain when the local Go differs.
 

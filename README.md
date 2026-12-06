@@ -38,6 +38,9 @@ Flags:
 	--logfile <path>    Write JSON logs to file
 	--loglevel <level>  Log level: debug, info, warn, error (default: warn)
 	--logfmt <format>   Log format: text (human), json (default)
+	--sourcedir <path>  Default source directory for tasks
+	--model <model>     Default model for tasks
+	--taskname <name>   Override workspace name
 	--noproxy           Disable proxy container
 
 Commands:
@@ -50,10 +53,12 @@ Commands:
   list     [--format FMT]             List workspaces
   logs     <name|id>                  Show workspace logs
   patches  <name|id> --dir <dir>      Export patches to directory
+  refine   <parent-name|id> --do <prompt> | --work <path> Refine a completed workspace with a new prompt
   run      <task.yaml>                Create and start workspace
   start    <name|id>                  Start existing workspace
   status   <name|id>                  Show workspace status
   stop     <name|id>                  Stop running workspace
+  sync     [name|id]                  Record the outcome of finished workspaces
   version                             Show version
   web      [--addr HOST:PORT | --host HOST --port PORT] [--ui-dir DIR] Start web dashboard
 ```
@@ -63,9 +68,18 @@ Use `dwoe list` to show the list of running and finished workers.
 
 Use `dwoe inspect <name|id>` to get information about the worker.
 
+Use `dwoe sync` to record the outcome of workers that finished while nothing was attached to them,
+for example after `fire` or `run --detach`.
+
+The `list`, `status`, `inspect`, `logs`, and `web` commands only read the data directory. They work without Docker
+and never change a worker. The `collect`, `patches`, and `refine` commands sync their own worker first, and decline
+one that is still running.
+
 Each `dwoe fire|run` starts two containers: 
 * The one with agentic loop implementing the task, and
 * The proxy container that prevents arbitrary web requests.
+
+The agent container has no direct route to the internet: only the proxy does.
 
 There are a few [Docker files](docker) to build default agent containers. A custom container can be used instead.
 See examples and [default config](/internal/task/defaults.go). Use YAML files and `run` command to redefine the 
@@ -132,6 +146,8 @@ dwoe web --addr 0.0.0.0:9090
 
 The dashboard listens on 127.0.0.1:8080 by default. `--host` and `--port` change one part,
 `--addr` sets both and cannot be combined with them.
+
+The dashboard is read-only: it shows what the workers wrote to the data directory and does not need Docker.
 
 The dashboard is server-rendered HTML with htmx, served together with a JSON API under `/api/v1`.
 Templates and static files are embedded in the binary; `--ui-dir pkg/hio/ui` reads them from disk instead.
