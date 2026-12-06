@@ -5,6 +5,7 @@
 package commands
 
 import (
+	"fmt"
 	"log/slog"
 
 	"github.com/i-zaitsev/dwoe/internal/cli"
@@ -33,7 +34,7 @@ func (c *cmdCreate) Parse(args []string) error {
 	fs.StringVar(&c.name, "name", "", "override workspace name")
 	err := fs.Parse(args)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	c.taskPath, err = cmd.RequiredArg(c, fs, "task file")
 	if err != nil {
@@ -49,18 +50,18 @@ func (c *cmdCreate) Run(e *cli.Env) error {
 
 	taskCfg, err := loadTaskConfig(c.taskPath, e.DataDir())
 	if err != nil {
-		return cmd.Errorf(c, "load config: %w", err)
+		return cmd.ScopedError(c, fmt.Errorf("load config: %w", err))
 	}
 	applyTaskOverrides(e, taskCfg, c.name)
 
 	manager, err := e.Manager()
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
 	ws, err := manager.FindOrCreate(e.Context(), taskCfg)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	if ws.Done {
 		e.Print("Workspace already done: %s\n", ws.Name)

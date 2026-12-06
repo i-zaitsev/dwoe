@@ -11,6 +11,7 @@ import (
 
 	"github.com/i-zaitsev/dwoe/internal/testutil"
 	"github.com/i-zaitsev/pkg/assert"
+	"github.com/i-zaitsev/pkg/cmd"
 )
 
 func TestFireCmd_Parse(t *testing.T) {
@@ -54,8 +55,9 @@ func TestFireCmd_Parse_Provider(t *testing.T) {
 
 func TestFireCmd_Parse_DoAndWorkConflict(t *testing.T) {
 	t.Parallel()
-	cmd := new(cmdFire)
-	assert.ErrVal(t, cmd.Parse([]string{"-r", "/tmp/repo", "--do", "fix", "-w", "task.md"})).NotNil().Fatal()
+	c := new(cmdFire)
+	err := c.Parse([]string{"-r", "/tmp/repo", "--do", "fix", "-w", "task.md"})
+	assert.ErrVal(t, err).As(new(*cmd.ErrArgMutuallyExclusive)).Fatal()
 }
 
 func TestFireCmd_Parse_Errors(t *testing.T) {

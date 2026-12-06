@@ -71,7 +71,7 @@ func TestCollectCmd_Parse_MissingFlags(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			assert.ErrVal(t, new(cmdCollect).Parse(tc.args)).As(new(*cmd.ArgMissingError)).Fatal()
+			assert.ErrVal(t, new(cmdCollect).Parse(tc.args)).As(new(*cmd.ErrArgMissing)).Fatal()
 		})
 	}
 }

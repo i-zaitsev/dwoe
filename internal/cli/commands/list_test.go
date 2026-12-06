@@ -42,7 +42,7 @@ func TestListCmd_Parse_InvalidFormat(t *testing.T) {
 	t.Parallel()
 	c := new(cmdList)
 	err := c.Parse([]string{"-format", "xml"})
-	assert.ErrVal(t, err).As(new(*cmd.ArgInvalidError)).Fatal()
+	assert.ErrVal(t, err).As(new(*cmd.ErrArgInvalid)).Fatal()
 }
 
 func TestListCmd_Run_Table(t *testing.T) {

@@ -35,10 +35,10 @@ func (c *cmdList) Parse(args []string) error {
 	fs.StringVar(&c.format, "format", "table", "output format (table, json)")
 	err := fs.Parse(args)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	if c.format != "table" && c.format != "json" {
-		return cmd.Errorf(c, "%w", &cmd.ArgInvalidError{Name: "format", Value: c.format})
+		return cmd.ScopedError(c, cmd.ArgInvalid("-format "+c.format))
 	}
 	return nil
 }
@@ -49,12 +49,12 @@ func (c *cmdList) Run(e *cli.Env) error {
 
 	manager, err := e.Manager()
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
 	workspaces, err := manager.List()
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
 	if c.format == "table" {

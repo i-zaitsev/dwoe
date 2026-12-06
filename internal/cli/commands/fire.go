@@ -52,13 +52,13 @@ func (c *cmdFire) Parse(args []string) error {
 	fs.StringVar(&c.batchID, "b", "", "batch group ID")
 	err := fs.Parse(args)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	if c.repo == "" {
-		return cmd.Errorf(c, "%w", &cmd.ArgMissingError{Name: "repo"})
+		return cmd.ScopedError(c, cmd.ArgMissing("repo"))
 	}
 	if c.do != "" && c.work != "" {
-		return cmd.Errorf(c, "cannot use both --do and --work")
+		return cmd.ScopedError(c, cmd.ArgMutuallyExclusive("--do", "--work"))
 	}
 	return nil
 }
@@ -69,12 +69,12 @@ func (c *cmdFire) Run(e *cli.Env) error {
 	ctx := e.Context()
 	global, err := task.LoadGlobal(e.DataDir())
 	if err != nil {
-		return cmd.Errorf(c, "load global config: %w", err)
+		return cmd.ScopedError(c, fmt.Errorf("load global config: %w", err))
 	}
 
 	providerName, err := provider.ParseName(c.provider)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
 	seed := &task.Config{
@@ -88,7 +88,7 @@ func (c *cmdFire) Run(e *cli.Env) error {
 	} else if c.work != "" {
 		promptFile, err := resolveWork(c.work)
 		if err != nil {
-			return cmd.Errorf(c, "%w", err)
+			return cmd.ScopedError(c, err)
 		}
 		seed.Source.PromptFile = promptFile
 	}
@@ -98,7 +98,7 @@ func (c *cmdFire) Run(e *cli.Env) error {
 	} else {
 		abs, errAbs := filepath.Abs(c.repo)
 		if errAbs != nil {
-			return cmd.Errorf(c, "resolve repo path: %w", errAbs)
+			return cmd.ScopedError(c, fmt.Errorf("resolve repo path: %w", errAbs))
 		}
 		seed.Source.LocalPath = abs
 	}
@@ -117,16 +117,16 @@ func (c *cmdFire) Run(e *cli.Env) error {
 
 	manager, err := e.Manager()
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
 	ws, err := manager.Create(cfg)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
 	if err := manager.Start(ctx, ws.ID); err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
 	e.Print("Started workspace: %s\n", ws.Name)
@@ -135,14 +135,14 @@ func (c *cmdFire) Run(e *cli.Env) error {
 	if c.batchID != "" {
 		rec, errBatch := batch.LoadOrCreate(e.DataDir(), c.batchID, c.repo)
 		if errBatch != nil {
-			return cmd.Errorf(c, "%w", errBatch)
+			return cmd.ScopedError(c, errBatch)
 		}
 		rec.Entries = append(rec.Entries, batch.Entry{
 			WorkspaceID: ws.ID,
 			Branch:      batch.BranchName(filepath.Base(c.work)),
 		})
 		if errSave := batch.SaveRecord(e.DataDir(), rec); errSave != nil {
-			return cmd.Errorf(c, "%w", errSave)
+			return cmd.ScopedError(c, errSave)
 		}
 		e.Print("- Batch: %s\n", c.batchID)
 	}

@@ -5,6 +5,7 @@
 package commands
 
 import (
+	"fmt"
 	"log/slog"
 	"path/filepath"
 
@@ -53,10 +54,10 @@ func (c *cmdPatches) Parse(args []string) error {
 	fs.StringVar(&c.dir, "dir", "", "output directory for patch files")
 	err := fs.Parse(args)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	if c.dir == "" {
-		return cmd.Errorf(c, "%w", &cmd.ArgMissingError{Name: "--dir"})
+		return cmd.ScopedError(c, cmd.ArgMissing("--dir"))
 	}
 	if c.batchID != "" {
 		return nil
@@ -87,7 +88,7 @@ func (c *cmdPatches) runSingle(e *cli.Env) error {
 
 	n, err := c.exportPatch(ws.WorkDir(), c.dir)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
 	if n == 0 {
@@ -106,14 +107,14 @@ func (c *cmdPatches) runBatch(e *cli.Env) error {
 
 	rec, err := batch.LoadRecord(e.DataDir(), c.batchID)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
 	results, err := batchinfo.Collect(e, rec, func(ws *workspace.Workspace, entry batch.Entry) (int, error) {
 		return c.exportPatch(ws.WorkDir(), filepath.Join(c.dir, entry.Branch))
 	})
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
 	ok, failed := batchinfo.Report(e, results, "patch(es)")
@@ -121,7 +122,7 @@ func (c *cmdPatches) runBatch(e *cli.Env) error {
 	e.Print("\nExported patches for %d/%d workspaces into %s\n", ok, len(results), c.dir)
 
 	if failed > 0 {
-		return cmd.Errorf(c, "%d workspace(s) failed", failed)
+		return cmd.ScopedError(c, fmt.Errorf("%d workspace(s) failed", failed))
 	}
 
 	return nil

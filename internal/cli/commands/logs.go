@@ -7,6 +7,7 @@ package commands
 import (
 	"bufio"
 	"context"
+	"errors"
 	"log/slog"
 
 	"github.com/i-zaitsev/dwoe/internal/cli"
@@ -37,7 +38,7 @@ func (c *cmdLogs) Parse(args []string) error {
 	fs.BoolVar(&c.follow, "f", false, "follow the logs from container")
 	err := fs.Parse(args)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	c.nameOrID, err = cmd.RequiredArg(c, fs, "name or id")
 	if err != nil {
@@ -57,7 +58,7 @@ func (c *cmdLogs) Run(e *cli.Env) error {
 	logs, err := manager.Logs(e.Context(), ws.ID, c.follow)
 	if err != nil {
 		if ws.Status == workspace.StatusCompleted || ws.Status == workspace.StatusFailed {
-			return cmd.Errorf(c, "workspace destroyed, logs unavailable")
+			return cmd.ScopedError(c, errors.New("workspace destroyed, logs unavailable"))
 		}
 		return err
 	}

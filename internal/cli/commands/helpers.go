@@ -28,11 +28,11 @@ func loadTaskConfig(taskPath, dataDir string) (*task.Config, error) {
 func resolveWorkspace(c cli.Command, e *cli.Env, nameOrID string) (*workspace.Manager, *workspace.Workspace, error) {
 	manager, err := e.Manager()
 	if err != nil {
-		return nil, nil, cmd.Errorf(c, "%w", err)
+		return nil, nil, cmd.ScopedError(c, err)
 	}
 	ws, err := manager.Resolve(nameOrID)
 	if err != nil {
-		return nil, nil, cmd.Errorf(c, "%w", err)
+		return nil, nil, cmd.ScopedError(c, err)
 	}
 	return manager, ws, nil
 }
@@ -42,11 +42,11 @@ func resolveWorkspace(c cli.Command, e *cli.Env, nameOrID string) (*workspace.Ma
 func resolveCompletedWorkspace(c cli.Command, e *cli.Env, nameOrID string) (*workspace.Workspace, error) {
 	manager, err := e.Manager()
 	if err != nil {
-		return nil, cmd.Errorf(c, "%w", err)
+		return nil, cmd.ScopedError(c, err)
 	}
 	ws, err := manager.ResolveCompleted(nameOrID)
 	if err != nil {
-		return nil, cmd.Errorf(c, "%w", err)
+		return nil, cmd.ScopedError(c, err)
 	}
 	return ws, nil
 }

@@ -25,7 +25,7 @@ func (c *cmdInspect) Parse(args []string) error {
 	fs.BoolVar(&c.desc, "desc", false, "print the task description")
 	err := fs.Parse(args)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	c.nameOrID, err = cmd.RequiredArg(c, fs, "name or id")
 	if err != nil {

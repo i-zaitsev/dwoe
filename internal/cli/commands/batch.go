@@ -57,7 +57,7 @@ func (c *cmdBatch) Parse(args []string) error {
 	fs := cmd.NewFlagSet(c)
 	err := fs.Parse(args)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	c.dir, err = cmd.RequiredArg(c, fs, "directory")
 	if err != nil {
@@ -89,7 +89,7 @@ func (c *cmdBatch) Run(e *cli.Env) error {
 
 	manager, err := e.Manager()
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
 	slog.Debug("cli: batch", "phase", "starting tasks")
@@ -109,7 +109,7 @@ func (c *cmdBatch) Run(e *cli.Env) error {
 	}
 	rec := batch.NewRecord(sourceDir, relPaths, ids)
 	if errSave := batch.SaveRecord(e.DataDir(), rec); errSave != nil {
-		return cmd.Errorf(c, "%w", errSave)
+		return cmd.ScopedError(c, errSave)
 	}
 
 	e.Print("Batch ID: %s\n", rec.ID)
@@ -127,7 +127,7 @@ func (c *cmdBatch) resolveBatchRepo(taskFiles []string, dataDir, sourceDir strin
 	for _, taskFile := range taskFiles {
 		cfg, err := c.loadConfig(taskFile, dataDir)
 		if err != nil {
-			return "", cmd.Errorf(c, "task file %s: %w", taskFile, err)
+			return "", cmd.ScopedError(c, fmt.Errorf("task file %s: %w", taskFile, err))
 		}
 		cfg.EnsureSource(sourceDir)
 		taskRepoPath := cfg.Source.LocalPath
@@ -138,11 +138,11 @@ func (c *cmdBatch) resolveBatchRepo(taskFiles []string, dataDir, sourceDir strin
 		if repoPath == "" {
 			repoPath = taskRepoPath
 		} else if repoPath != taskRepoPath {
-			return "", cmd.Errorf(c, "subtask repo name mismatch: %s", taskRepoPath)
+			return "", cmd.ScopedError(c, fmt.Errorf("subtask repo name mismatch: %s", taskRepoPath))
 		}
 	}
 	if repoPath == "" {
-		return "", cmd.Errorf(c, "source repo is not found")
+		return "", cmd.ScopedError(c, errors.New("source repo is not found"))
 	}
 	errReady := c.ensureRepo(repoPath, gitUser.Name, gitUser.Email)
 	if errReady != nil {
@@ -162,7 +162,7 @@ func (c *cmdBatch) startAll(e *cli.Env, taskFiles []string) (ids, started []stri
 		run := &cmdRun{taskPath: tf, detach: true}
 		if errRun := run.Run(e); errRun != nil {
 			if !errors.Is(errRun, workspace.ErrWorkspaceDone) {
-				return nil, nil, cmd.Errorf(c, "%w", errRun)
+				return nil, nil, cmd.ScopedError(c, errRun)
 			}
 		} else {
 			started = append(started, run.createdID)
@@ -223,7 +223,7 @@ func (c *cmdBatch) waitAll(e *cli.Env, manager *workspace.Manager, ids []string)
 	e.Print("\nSummary: %d total, %d completed, %d failed\n", len(results), completed, failed)
 
 	if failed > 0 {
-		return cmd.Errorf(c, "%d of %d workspace(s) failed", failed, len(results))
+		return cmd.ScopedError(c, fmt.Errorf("%d of %d workspace(s) failed", failed, len(results)))
 	}
 
 	return nil

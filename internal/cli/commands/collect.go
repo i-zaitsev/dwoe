@@ -5,6 +5,7 @@
 package commands
 
 import (
+	"fmt"
 	"log/slog"
 	"sync"
 
@@ -56,16 +57,16 @@ func (c *cmdCollect) Parse(args []string) error {
 	fs.StringVar(&c.batchID, "batch", "", "collect all workspaces from a batch")
 	err := fs.Parse(args)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	if c.batchID != "" {
 		return nil
 	}
 	if c.repo == "" {
-		return cmd.Errorf(c, "flag: %w", &cmd.ArgMissingError{Name: "--repo"})
+		return cmd.ScopedError(c, fmt.Errorf("flag: %w", cmd.ArgMissing("--repo")))
 	}
 	if c.branch == "" {
-		return cmd.Errorf(c, "flag: %w", &cmd.ArgMissingError{Name: "--branch"})
+		return cmd.ScopedError(c, fmt.Errorf("flag: %w", cmd.ArgMissing("--branch")))
 	}
 	nameOrID, err := cmd.RequiredArg(c, fs, "name or id")
 	if err != nil {
@@ -95,7 +96,7 @@ func (c *cmdCollect) runSingle(e *cli.Env) error {
 
 	n, err := c.collect(ws.WorkDir(), c.repo, c.branch)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
 	if n == 0 {
@@ -115,7 +116,7 @@ func (c *cmdCollect) runBatch(e *cli.Env) error {
 
 	rec, err := batch.LoadRecord(e.DataDir(), c.batchID)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
 	e.Print("Started collecting workspaces:\n")
@@ -127,7 +128,7 @@ func (c *cmdCollect) runBatch(e *cli.Env) error {
 		return c.collect(ws.WorkDir(), rec.SourceDir, entry.Branch)
 	})
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
 	ok, failed := batchinfo.Report(e, results, "commit(s)")
@@ -135,7 +136,7 @@ func (c *cmdCollect) runBatch(e *cli.Env) error {
 	e.Print("\nCollected %d/%d workspaces into %s\n", ok, len(results), rec.SourceDir)
 
 	if failed > 0 {
-		return cmd.Errorf(c, "%d workspace(s) failed", failed)
+		return cmd.ScopedError(c, fmt.Errorf("%d workspace(s) failed", failed))
 	}
 
 	return nil

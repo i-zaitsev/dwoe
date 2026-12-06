@@ -6,6 +6,7 @@ package commands
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 
 	"github.com/i-zaitsev/dwoe/internal/cli"
@@ -43,10 +44,10 @@ func (c *cmdDestroy) Parse(args []string) error {
 	fs.BoolVar(&c.all, "all", false, "destroy all workspaces")
 	err := fs.Parse(args)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	if !c.all && fs.NArg() == 0 {
-		return cmd.Errorf(c, "%w", &cmd.ArgMissingError{Name: "name or id"})
+		return cmd.ScopedError(c, cmd.ArgMissing("name or id"))
 	}
 	if fs.NArg() > 0 {
 		c.nameOrID = fs.Arg(0)
@@ -61,23 +62,23 @@ func (c *cmdDestroy) Run(e *cli.Env) error {
 
 	manager, err := e.Manager()
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
 	if c.all {
 		if !c.force {
-			return cmd.Errorf(c, "--all: %w", &cmd.ArgMissingError{Name: "--force"})
+			return cmd.ScopedError(c, fmt.Errorf("--all: %w", cmd.ArgMissing("--force")))
 		}
 		return c.destroyAll(e, manager)
 	}
 
 	ws, err := manager.Resolve(c.nameOrID)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
 	if ws.Status == workspace.StatusRunning && !c.force {
-		return cmd.Errorf(c, "%w", errWsRunning)
+		return cmd.ScopedError(c, errWsRunning)
 	}
 
 	e.Print("Destroying workspace: %s\n", ws.Name)
@@ -92,7 +93,7 @@ func (c *cmdDestroy) Run(e *cli.Env) error {
 func (c *cmdDestroy) destroyAll(e *cli.Env, manager *workspace.Manager) error {
 	wss, err := manager.List()
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	if len(wss) == 0 {
 		e.Print("No workspaces to destroy.\n")

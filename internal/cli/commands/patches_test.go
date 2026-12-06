@@ -59,12 +59,12 @@ func TestPatchesCmd_Parse_Errors(t *testing.T) {
 
 func TestPatchesCmd_Parse_MissingDir(t *testing.T) {
 	t.Parallel()
-	assert.ErrVal(t, new(cmdPatches).Parse([]string{"ws-1"})).As(new(*cmd.ArgMissingError)).Fatal()
+	assert.ErrVal(t, new(cmdPatches).Parse([]string{"ws-1"})).As(new(*cmd.ErrArgMissing)).Fatal()
 }
 
 func TestPatchesCmd_Parse_MissingNameOrID(t *testing.T) {
 	t.Parallel()
-	assert.ErrVal(t, new(cmdPatches).Parse([]string{"--dir", "/tmp"})).As(new(*cmd.ArgMissingError)).Fatal()
+	assert.ErrVal(t, new(cmdPatches).Parse([]string{"--dir", "/tmp"})).As(new(*cmd.ErrArgMissing)).Fatal()
 }
 
 func TestPatchesCmd_Run_Single(t *testing.T) {

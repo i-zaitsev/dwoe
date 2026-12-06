@@ -103,7 +103,7 @@ func TestDestroyCmd_Run_AllWithoutForce(t *testing.T) {
 
 	err := c.Run(setup.env)
 
-	assert.ErrVal(t, err).As(new(*cmd.ArgMissingError)).Fatal()
+	assert.ErrVal(t, err).As(new(*cmd.ErrArgMissing)).Fatal()
 }
 
 func TestDestroyCmd_Run_NotFound(t *testing.T) {

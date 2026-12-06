@@ -85,11 +85,11 @@ func checkParseFails(t *testing.T, c cli.Command) {
 	t.Helper()
 	t.Run("nil_args", func(t *testing.T) {
 		t.Parallel()
-		assert.ErrVal(t, c.Parse(nil)).As(new(*cmd.ArgMissingError)).Fatal()
+		assert.ErrVal(t, c.Parse(nil)).As(new(*cmd.ErrArgMissing)).Fatal()
 	})
 	t.Run("empty_args", func(t *testing.T) {
 		t.Parallel()
-		assert.ErrVal(t, c.Parse([]string{})).As(new(*cmd.ArgMissingError)).Fatal()
+		assert.ErrVal(t, c.Parse([]string{})).As(new(*cmd.ErrArgMissing)).Fatal()
 	})
 	t.Run("bad_flag", func(t *testing.T) {
 		t.Parallel()

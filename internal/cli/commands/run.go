@@ -5,6 +5,7 @@
 package commands
 
 import (
+	"fmt"
 	"log/slog"
 
 	"github.com/i-zaitsev/dwoe/internal/cli"
@@ -44,7 +45,7 @@ func (c *cmdRun) Parse(args []string) error {
 	fs.BoolVar(&c.detach, "d", false, "start and return immediately")
 	err := fs.Parse(args)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	c.taskPath, err = cmd.RequiredArg(c, fs, "task file")
 	if err != nil {
@@ -63,26 +64,26 @@ func (c *cmdRun) Run(e *cli.Env) error {
 	slog.Debug("run: loading config", "path", c.taskPath)
 	global, err := task.LoadGlobal(e.DataDir())
 	if err != nil {
-		return cmd.Errorf(c, "load global config: %w", err)
+		return cmd.ScopedError(c, fmt.Errorf("load global config: %w", err))
 	}
 	taskCfg, err := task.Load(c.taskPath, global,
 		task.WithFallbackSourceDir(e.SourceDir()),
 		task.WithModel(e.Model()),
 	)
 	if err != nil {
-		return cmd.Errorf(c, "load config: %w", err)
+		return cmd.ScopedError(c, fmt.Errorf("load config: %w", err))
 	}
 	applyTaskOverrides(e, taskCfg, c.name)
 
 	slog.Debug("run: creating workspace", "dataDir", e.DataDir())
 	manager, err := e.Manager()
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
 	ws, err := manager.FindOrCreate(ctx, taskCfg)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	c.createdID = ws.ID
 	if ws.Done {
@@ -97,7 +98,7 @@ func (c *cmdRun) Run(e *cli.Env) error {
 	slog.Debug("run: starting workspace", "id", ws.ID)
 	err = manager.Start(ctx, ws.ID)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
 	var verb string
@@ -117,7 +118,7 @@ func (c *cmdRun) Run(e *cli.Env) error {
 	}
 
 	if err := runAttached(e, manager, ws.ID, ws.Name); err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	return nil
 }

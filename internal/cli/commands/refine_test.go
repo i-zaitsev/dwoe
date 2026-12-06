@@ -88,7 +88,7 @@ func TestRefineCmd_Parse_MissingParent(t *testing.T) {
 	t.Parallel()
 	c := new(cmdRefine)
 	err := c.Parse([]string{"--do", "x"})
-	assert.ErrVal(t, err).As(new(*cmd.ArgMissingError)).Fatal()
+	assert.ErrVal(t, err).As(new(*cmd.ErrArgMissing)).Fatal()
 }
 
 func TestRefineCmd_Parse_MissingDoAndWork(t *testing.T) {
@@ -101,10 +101,10 @@ func TestRefineCmd_Parse_MissingDoAndWork(t *testing.T) {
 
 func TestRefineCmd_Parse_DoAndWorkConflict(t *testing.T) {
 	t.Parallel()
-	cmd := new(cmdRefine)
-	err := cmd.Parse([]string{"--do", "x", "--work", "f.md", "parent-ws"})
-	assert.ErrVal(t, err).NotNil().Fatal()
-	assert.Contains(t, err.Error(), "cannot use both --do and --work")
+	c := new(cmdRefine)
+	err := c.Parse([]string{"--do", "x", "--work", "f.md", "parent-ws"})
+	assert.ErrVal(t, err).As(new(*cmd.ErrArgMutuallyExclusive)).Fatal()
+	assert.Eq(t, err.Error(), "refine: mutually exclusive arguments: --do, --work")
 }
 
 func TestRefineCmd_Parse_UnknownFlag(t *testing.T) {

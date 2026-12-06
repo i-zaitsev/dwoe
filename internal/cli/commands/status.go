@@ -30,7 +30,7 @@ func (c *cmdStatus) Parse(args []string) error {
 	fs := cmd.NewFlagSet(c)
 	err := fs.Parse(args)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	c.nameOrID, err = cmd.RequiredArg(c, fs, "name or id")
 	if err != nil {
