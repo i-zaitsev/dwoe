@@ -86,6 +86,12 @@ Only these provider credentials and the task's `env_vars` are passed, when set.
 The bundled `entrypoint.sh` sets up git and runs the agent command in a retry loop. The command is
 built by `dwoe` for the selected provider and passed as the container arguments. The entrypoint writes
 the output to `/logs/container.log` and the exit code to `/logs/exit_code`, which is where `dwoe` reads them.
+The exit code is written after the log is complete.
+
+A failed agent run is retried with a growing delay. After `DWOE_MAX_ATTEMPTS` runs (8 by default) the container
+exits with the code of the last run. Set another limit with `env_vars` in the task file.
+
+On `dwoe stop` the entrypoint ends the agent, or the wait between two runs, and exits with code 143.
 
 Custom images can ignore this entrypoint entirely and define their own loop.
 
