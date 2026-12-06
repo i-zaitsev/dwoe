@@ -12,6 +12,7 @@ import (
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
+	"github.com/i-zaitsev/dwoe/internal/sandbox"
 )
 
 // proxyStopTimeout is the grace period a proxy gets to stop before it is
@@ -115,11 +116,16 @@ func apply(ctx context.Context, ops []op, exec execFunc) error {
 }
 
 // start executes the start operations of p. After a failure it removes
-// everything named in n, even if ctx is done, and returns the failure.
+// everything named in n, even if ctx is done, and returns the failure. A name
+// that is taken belongs to another start of the same sandbox: nothing is
+// removed then, and the failure is a [sandbox.ErrExists].
 func start(ctx context.Context, p plan, n names, exec execFunc) error {
 	err := apply(ctx, p.startOps(), exec)
 	if err == nil {
 		return nil
+	}
+	if cerrdefs.IsConflict(err) {
+		return fmt.Errorf("%w: %w", sandbox.ErrExists, err)
 	}
 	if errUndo := removeAll(context.WithoutCancel(ctx), n, exec); errUndo != nil {
 		slog.Warn("sandbox: undo start", "err", errUndo)

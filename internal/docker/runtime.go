@@ -148,10 +148,12 @@ func (r *Runtime) saveLog(ctx context.Context, agent string) error {
 	return f.Close()
 }
 
-// statusOf returns the sandbox status for the state of the agent container.
-// Only an exited or dead container counts as finished.
+// statusOf returns the sandbox status for the state of the agent container. An
+// exited or dead container counts as finished, and so does one that was
+// created and never started, which an interrupted start leaves behind.
 func statusOf(info ContainerInfo) sandbox.Status {
-	if info.Status == "exited" || info.Status == "dead" {
+	switch info.Status {
+	case "exited", "dead", "created":
 		return sandbox.Status{ExitCode: info.ExitCode}
 	}
 	return sandbox.Status{Running: true}

@@ -23,7 +23,7 @@ func TestStatusOf(t *testing.T) {
 		want   sandbox.Status
 	}{
 		{"running", 0, sandbox.Status{Running: true}},
-		{"created", 0, sandbox.Status{Running: true}},
+		{"created", 0, sandbox.Status{}},
 		{"paused", 0, sandbox.Status{Running: true}},
 		{"restarting", 0, sandbox.Status{Running: true}},
 		{"exited", 0, sandbox.Status{}},

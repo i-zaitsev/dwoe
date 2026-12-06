@@ -112,6 +112,18 @@ func TestClient_NetworkAlreadyExists(t *testing.T) {
 	assert.ErrVal(t, testClient.RemoveNetwork(ctx, id1)).Nil().Fatal()
 }
 
+func TestClient_NetworkAlreadyExists_notInternal_fails(t *testing.T) {
+	ctx := context.Background()
+	name := "test-net-open-" + time.Now().Format("150405")
+
+	id, err := testClient.CreateNetwork(ctx, &NetworkConfig{Name: name})
+	assert.ErrVal(t, err).Nil().Fatal()
+	t.Cleanup(func() { _ = testClient.RemoveNetwork(ctx, id) })
+
+	_, err = testClient.CreateNetwork(ctx, &NetworkConfig{Name: name, Internal: true})
+	assert.ErrVal(t, err).Contains("not internal").Fatal()
+}
+
 func TestClient_ContainerNetworkLifecycle(t *testing.T) {
 	ctx := context.Background()
 	ts := time.Now().Format("150405")

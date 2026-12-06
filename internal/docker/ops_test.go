@@ -217,6 +217,31 @@ func TestStart_failure_removesEverythingOwned(t *testing.T) {
 	}
 }
 
+func TestStart_nameTaken_removesNothing(t *testing.T) {
+	t.Parallel()
+
+	taken := fmt.Errorf("name in use: %w", cerrdefs.ErrConflict)
+	tests := []struct {
+		name  string
+		on    string
+		reach int
+	}{
+		{"proxy", testNames.Proxy, 3},
+		{"agent", testNames.Agent, 5},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rec := &recorder{fail: failOn(opCreate, tt.on, taken)}
+
+			err := start(context.Background(), filteredPlan(t), testNames, rec.exec)
+
+			assert.ErrVal(t, err).Is(sandbox.ErrExists).Fatal()
+			assert.NoDiff(t, wantStart[:tt.reach], rec.done())
+		})
+	}
+}
+
 func TestStart_cancelled_stillRemoves(t *testing.T) {
 	t.Parallel()
 

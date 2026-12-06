@@ -235,7 +235,8 @@ func (c *Client) InspectContainer(ctx context.Context, containerID string) (Cont
 	}, nil
 }
 
-// CreateNetwork creates a bridge network. If a network with the same name already exists, its ID is returned.
+// CreateNetwork creates a bridge network. If a network with the same name already exists, its ID is returned,
+// unless cfg asks for an internal network and the existing one is not internal.
 func (c *Client) CreateNetwork(ctx context.Context, cfg *NetworkConfig) (string, error) {
 	slog.Info("docker: create-network", "name", cfg.Name, "subnet", cfg.Subnet)
 
@@ -263,12 +264,25 @@ func (c *Client) CreateNetwork(ctx context.Context, cfg *NetworkConfig) (string,
 	resp, err := c.cli.NetworkCreate(ctx, cfg.Name, opts)
 	if err != nil {
 		if strings.Contains(err.Error(), "already exists") {
-			return c.GetNetworkID(ctx, cfg.Name)
+			return c.existingNetwork(ctx, cfg)
 		}
 		return "", err
 	}
 
 	return resp.ID, nil
+}
+
+// existingNetwork returns the ID of the network that already has the name of cfg. A network that is not internal
+// is refused when cfg asks for an internal one, because it would give the agent a way around the proxy.
+func (c *Client) existingNetwork(ctx context.Context, cfg *NetworkConfig) (string, error) {
+	resp, err := c.cli.NetworkInspect(ctx, cfg.Name, client.NetworkInspectOptions{})
+	if err != nil {
+		return "", err
+	}
+	if cfg.Internal && !resp.Network.Internal {
+		return "", fmt.Errorf("network %s exists and is not internal: remove it or run without the proxy", cfg.Name)
+	}
+	return resp.Network.ID, nil
 }
 
 // RemoveNetwork removes a Docker network by ID.
