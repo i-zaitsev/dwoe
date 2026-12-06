@@ -3,6 +3,12 @@ set -euo pipefail
 
 log() { echo "[$(date '+%H:%M:%S')] $*"; }
 
+# The run owns its logging output and the exit code which are
+# written to /logs, where dwoe reads them without asking the
+# container runtime.
+exec > >(tee -a /logs/container.log) 2>&1
+trap 'echo $? > /logs/exit_code' EXIT
+
 log "Starting workspace ${WORKSPACE_ID}"
 
 # Git setup
@@ -18,36 +24,12 @@ if [ ! -d ".git" ]; then
     git commit -m "Initial commit" || true
 fi
 
-# Run the agent for the configured provider. The Claude path is unchanged;
-# other providers add a branch here. Credentials and endpoints arrive via env.
-run_agent() {
-    case "${AGENT_PROVIDER:-anthropic}" in
-        anthropic)
-            claude -p "$task_prompt" \
-                --model "${CLAUDE_MODEL}" \
-                --max-turns "${MAX_TURNS}" \
-                --output-format stream-json \
-                --verbose
-            ;;
-        openai)
-            # codex exec authenticates with CODEX_API_KEY only. Accept the more
-            # familiar OPENAI_API_KEY as a fallback so either one works.
-            export CODEX_API_KEY="${CODEX_API_KEY:-${OPENAI_API_KEY:-}}"
-            if [ -z "${CODEX_API_KEY}" ]; then
-                log "no CODEX_API_KEY or OPENAI_API_KEY in the environment"
-            fi
-            codex exec "$task_prompt" \
-                --model "${AGENT_MODEL}" \
-                --skip-git-repo-check \
-                --dangerously-bypass-approvals-and-sandbox \
-                --json
-            ;;
-        *)
-            log "unknown AGENT_PROVIDER: ${AGENT_PROVIDER}"
-            return 64
-            ;;
-    esac
-}
+# The agent command comes from dwoe as the container arguments.
+# Credentials and endpoints arrive via env.
+if [ "$#" -eq 0 ]; then
+    log "no agent command given"
+    exit 64
+fi
 
 # Run the agent. On success (exit 0), the container exits.
 # On failure, retry with exponential backoff:
@@ -56,14 +38,13 @@ run_agent() {
 delay=16
 max_delay=1024
 attempt=0
-task_prompt="${TASK_PROMPT:-Read the source code, task files, and CLAUDE.md in the current directory. Complete the task described in the task files.}"
 
 while true; do
     attempt=$((attempt + 1))
     log "Agent run #${attempt}"
 
     set +e
-    run_agent
+    "$@"
     exit_code=$?
     set -e
 

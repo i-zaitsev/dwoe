@@ -45,11 +45,14 @@ make image-proxy       # required unless --noproxy is used
 ## Alternative Images 
 
 There is no requirement to use provided images. Set `agent.image` option in YAML file to use any Docker image that 
-runs agentic loop. The only requirements are:
+runs an agentic loop. The only requirements are:
 
-* The image must have an entrypoint that runs the agent
+* The image must have an entrypoint that runs the agent. The agent command built by `dwoe` is passed as the container
+  arguments; an entrypoint with its own loop can ignore it
 * `/workspace` is mounted with the source code (read-write)
 * `/logs` is mounted for log output (read-write)
+* The entrypoint should write its output to `/logs/container.log` and its exit code to `/logs/exit_code`. Without
+  them, the logs and the result show up only after `dwoe sync`
 
 ## Environment Variables
 
@@ -62,12 +65,13 @@ The following env vars are set by `dwoe` when starting a container:
 | `AGENT_PROVIDER`             | Selected provider                                   |
 | `AGENT_MODEL`                | Model to use (provider-agnostic)                    |
 | `CLAUDE_MODEL`               | Model to use for Claude (same value as AGENT_MODEL) |
-| `MAX_TURNS`                  | Maximum agent turns (Claude)                        |
+| `MAX_TURNS`                  | Maximum agent turns                                 |
 | `GIT_USER_NAME`              | Git commit author name                              |
 | `GIT_USER_EMAIL`             | Git commit author email                             |
 | `TASK_PROMPT`                | Initial prompt for the agent (optional)             |
 | `HTTP_PROXY` / `HTTPS_PROXY` | Proxy URL (when proxy is enabled)                   |
-| `CLAUDE_CODE_OAUTH_TOKEN`    | API key for Claude Code                             |
+| `CLAUDE_CODE_OAUTH_TOKEN`    | OAuth token for Claude Code                         |
+| `ANTHROPIC_API_KEY`          | API key for Claude Code                             |
 | `CODEX_API_KEY`              | API key for the Codex CLI                           |
 | `OPENAI_API_KEY`             | Fallback API key for the Codex CLI                  |
 
@@ -75,13 +79,13 @@ Provider credentials are passed through automatically from the host:
 * The `anthropic` provider  forwards `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY`, and 
 * The `openai` provider forwards `CODEX_API_KEY` / `OPENAI_API_KEY`. 
 
-Any value present in the host environment is injected when set.
+Only these provider credentials and the task's `env_vars` are passed, when set.
 
 ## Entrypoint
 
-The bundled `entrypoint.sh` sets up git and runs the agent in a retry loop, using `TASK_PROMPT` 
-to tell the agent what to do. It branches on `AGENT_PROVIDER` to decide which agent binary to execute. 
-It reads all configuration from environment variables.
+The bundled `entrypoint.sh` sets up git and runs the agent command in a retry loop. The command is
+built by `dwoe` for the selected provider and passed as the container arguments. The entrypoint writes
+the output to `/logs/container.log` and the exit code to `/logs/exit_code`, which is where `dwoe` reads them.
 
 Custom images can ignore this entrypoint entirely and define their own loop.
 
