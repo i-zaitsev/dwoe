@@ -63,6 +63,9 @@ func Run(env *Env, args []string) error {
 	if err != nil {
 		return err
 	}
+	if global.dataDir, err = filepath.Abs(global.dataDir); err != nil {
+		return fmt.Errorf("resolve --datadir: %w", err)
+	}
 
 	opts := logpkg.DefaultOpts()
 	opts.Level = global.logLevel.level()

@@ -2,7 +2,9 @@ package commands
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
+	"os"
 
 	"github.com/i-zaitsev/dwoe/internal/cli"
 	"github.com/i-zaitsev/pkg/cmd"
@@ -55,7 +57,11 @@ func (c *cmdRefine) Run(e *cli.Env) error {
 		if err != nil {
 			return cmd.ScopedError(c, err)
 		}
-		prompt = resolved
+		content, err := os.ReadFile(resolved)
+		if err != nil {
+			return cmd.ScopedError(c, fmt.Errorf("work path: %w", err))
+		}
+		prompt = string(content)
 	}
 
 	runner, err := e.Runner()

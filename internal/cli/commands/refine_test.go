@@ -174,6 +174,15 @@ func TestRefineCmd_Run_Detach(t *testing.T) {
 
 		assert.ErrVal(t, err).Nil().Fatal()
 		assert.ContainsAll(t, setup.stdout.String(), "Refining workspace:")
+		runs, err := setup.env.Viewer().List()
+		assert.ErrVal(t, err).Nil().Fatal()
+		var prompts []string
+		for _, r := range runs {
+			if r.ParentID == "ws-done" {
+				prompts = append(prompts, r.Task.Agent.TaskPrompt)
+			}
+		}
+		assert.NoDiff(t, []string{"do the thing from file"}, prompts)
 	})
 
 	t.Run("creates_new_state_entry", func(t *testing.T) {

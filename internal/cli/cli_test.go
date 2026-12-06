@@ -7,6 +7,7 @@ package cli
 import (
 	"bytes"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -99,6 +100,17 @@ func TestRunNoArgs(t *testing.T) {
 
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Contains(t, stdout.String(), "Usage:")
+}
+
+func TestRun_relativeDataDir_isMadeAbsolute(t *testing.T) {
+	t.Chdir(t.TempDir())
+	e, _, _ := testEnv()
+
+	err := Run(e, []string{"--datadir", "data"})
+
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.True(t, filepath.IsAbs(e.DataDir()))
+	assert.Eq(t, filepath.Base(e.DataDir()), "data")
 }
 
 func TestRunUnknownCommand(t *testing.T) {
