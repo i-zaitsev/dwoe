@@ -23,7 +23,7 @@ func CloneRepo(repoURL, localPath, branch string) error {
 	if err := validateGitURL(repoURL); err != nil {
 		return fmt.Errorf("clone: %w", err)
 	}
-	return git("clone", "--depth", "1", "--branch", branch, repoURL, localPath)
+	return git("clone", "--template=", "--depth", "1", "--branch", branch, "--", repoURL, localPath)
 }
 
 // CopyLocalDir copies all files from src to dst except .git.
@@ -142,7 +142,7 @@ func Collect(workspaceDir, base, targetRepo, branch string) (n int, err error) {
 		return 0, fmt.Errorf("collect: %w", err)
 	}
 	if len(patches) == 0 {
-		status, err := gitOutput("-C", workspaceDir, "status", "--porcelain", "--untracked-files=no")
+		status, err := wsGit(workspaceDir, "status", "--porcelain", "--untracked-files=no")
 		if err != nil {
 			return 0, fmt.Errorf("collect: %w", err)
 		}
@@ -203,7 +203,7 @@ func formatPatches(repoDir, base, outDir string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := git("-C", repoDir, "format-patch", base, "-o", outDir); err != nil {
+	if _, err := wsGit(repoDir, "format-patch", base, "-o", outDir); err != nil {
 		return nil, err
 	}
 	return filepath.Glob(filepath.Join(outDir, "*.patch"))
@@ -215,7 +215,7 @@ func baseOrRoot(repoDir, base string) (string, error) {
 	if base != "" {
 		return base, nil
 	}
-	roots, err := gitOutput("-C", repoDir, "rev-list", "--max-parents=0", "HEAD")
+	roots, err := wsGit(repoDir, "rev-list", "--max-parents=0", "HEAD")
 	if err != nil {
 		return "", err
 	}
@@ -239,9 +239,20 @@ func gitOutput(args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// wsGit runs git with args in the workspace dir and returns its output. An
+// agent may have written the git config of a workspace, so the hooks and the
+// file system monitor that it names are not run.
+func wsGit(dir string, args ...string) (string, error) {
+	safe := []string{"-C", dir, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"}
+	return gitOutput(append(safe, args...)...)
+}
+
 // validateGitURL returns an error unless rawURL is an http, https or
-// user@host:path URL.
+// user@host:path URL. A value that git would read as an option is refused.
 func validateGitURL(rawURL string) error {
+	if strings.HasPrefix(rawURL, "-") {
+		return fmt.Errorf("invalid git URL: %s", rawURL)
+	}
 	if strings.HasPrefix(rawURL, "https://") || strings.HasPrefix(rawURL, "http://") {
 		return nil
 	}

@@ -5,6 +5,7 @@
 package workspace
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -54,6 +55,37 @@ func TestPrepare_localDir_commitsBaseline(t *testing.T) {
 	assert.Len(t, gitLines(t, "-C", dst, "status", "--porcelain"), 0)
 	assert.NoDiff(t, []string{"main"}, gitLines(t, "-C", dst, "rev-parse", "--abbrev-ref", "HEAD"))
 	assert.NoDiff(t, []string{"Dev <dev@test.dev>"}, gitLines(t, "-C", dst, "log", "--format=%an <%ae>"))
+}
+
+func TestPrepare_globalHooks_areNotUsed(t *testing.T) {
+	tests := []struct {
+		name   string
+		config func(hooks string) string
+	}{
+		{"hooks_path", func(hooks string) string {
+			return "[core]\n\thooksPath = " + hooks + "\n"
+		}},
+		{"init_template", func(hooks string) string {
+			return "[init]\n\ttemplateDir = " + filepath.Dir(hooks) + "\n"
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			hooks := filepath.Join(t.TempDir(), "hooks")
+			testutil.WriteFile(t, filepath.Join(hooks, "pre-commit"), "#!/bin/sh\nexit 1\n")
+			assert.ErrVal(t, os.Chmod(filepath.Join(hooks, "pre-commit"), 0o755)).Nil().Fatal()
+			global := filepath.Join(t.TempDir(), "gitconfig")
+			testutil.WriteFile(t, global, tt.config(hooks))
+			t.Setenv("GIT_CONFIG_GLOBAL", global)
+			dst := filepath.Join(t.TempDir(), "workspace")
+
+			base, err := Prepare(Source{Dir: t.TempDir()}, dst, Author{})
+
+			assert.ErrVal(t, err).Nil().Fatal()
+			assert.Eq(t, base, headOf(t, dst))
+			assert.NoPathExists(t, filepath.Join(dst, ".git", "hooks", "pre-commit"))
+		})
+	}
 }
 
 func TestPrepare_emptySourceAndAuthor_stillHasBase(t *testing.T) {

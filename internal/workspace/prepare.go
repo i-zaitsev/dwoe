@@ -53,8 +53,9 @@ func Prepare(src Source, dir string, author Author) (string, error) {
 }
 
 // baseline writes files into dir and commits the result. A directory that is
-// not a repository yet is initialized, and a repository with nothing to commit
-// is left as it is. It returns the HEAD commit.
+// not a repository yet is initialized without the hooks of a git template, and
+// a repository with nothing to commit is left as it is. It returns the HEAD
+// commit.
 func baseline(dir string, files map[string][]byte, author Author) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("baseline: %w", err)
@@ -68,12 +69,12 @@ func baseline(dir string, files map[string][]byte, author Author) (string, error
 	_, errStat := os.Stat(filepath.Join(dir, ".git"))
 	fresh := errStat != nil
 	if fresh {
-		if err := git("init", dir, "--initial-branch", "main", "--quiet"); err != nil {
+		if err := git("init", dir, "--template=", "--initial-branch", "main", "--quiet"); err != nil {
 			return "", fmt.Errorf("baseline: %w", err)
 		}
 	}
 
-	status, err := gitOutput("-C", dir, "status", "--porcelain")
+	status, err := wsGit(dir, "status", "--porcelain")
 	if err != nil {
 		return "", fmt.Errorf("baseline: %w", err)
 	}
@@ -83,11 +84,11 @@ func baseline(dir string, files map[string][]byte, author Author) (string, error
 		}
 	}
 
-	return gitOutput("-C", dir, "rev-parse", "HEAD")
+	return wsGit(dir, "rev-parse", "HEAD")
 }
 
-// commitAll commits every file in dir as author, unsigned. A fallback identity
-// is used for an empty name or email.
+// commitAll commits every file in dir as author, unsigned and without running
+// hooks. A fallback identity is used for an empty name or email.
 func commitAll(dir string, author Author) error {
 	if author.Name == "" {
 		author.Name = fallbackName
@@ -95,13 +96,14 @@ func commitAll(dir string, author Author) error {
 	if author.Email == "" {
 		author.Email = fallbackEmail
 	}
-	if err := git("-C", dir, "add", "."); err != nil {
+	if _, err := wsGit(dir, "add", "."); err != nil {
 		return err
 	}
-	return git("-C", dir,
+	_, err := wsGit(dir,
 		"-c", "user.name="+author.Name,
 		"-c", "user.email="+author.Email,
 		"-c", "commit.gpgsign=false",
 		"commit", "--quiet", "--allow-empty", "-m", baselineMessage,
 	)
+	return err
 }

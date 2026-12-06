@@ -302,6 +302,8 @@ func TestValidateGitURL(t *testing.T) {
 		{"/some/local/path", true},
 		{"ftp://example.com/repo.git", true},
 		{"just-words", true},
+		{"--upload-pack=cmd@host:path", true},
+		{"-u@host:path", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.url, func(t *testing.T) {
@@ -538,6 +540,50 @@ func TestCollect_UncommittedWork(t *testing.T) {
 			}
 			assert.ErrVal(t, err).Nil().Fatal()
 			assert.Zero(t, n)
+		})
+	}
+}
+
+// plantCommand makes the repository in dir run a command that creates the
+// returned marker file whenever git uses the given config key.
+func plantCommand(t *testing.T, dir, key string) string {
+	t.Helper()
+	marker := filepath.Join(t.TempDir(), "ran")
+	script := filepath.Join(t.TempDir(), "planted.sh")
+	testutil.WriteFile(t, script, "#!/bin/sh\ntouch "+marker+"\n")
+	assert.ErrVal(t, os.Chmod(script, 0o755)).Nil().Fatal()
+	mustGit(t, "-C", dir, "config", key, script)
+	return marker
+}
+
+func TestWorkspaceGit_ignoresCommandsFromWorkspaceConfig(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		key  string
+		read func(t *testing.T, wsDir string)
+	}{
+		{"collect_fsmonitor", "core.fsmonitor", func(t *testing.T, wsDir string) {
+			_, err := Collect(wsDir, "", initTestRepo(t, "Owner", "owner@test.dev"), "agent/work")
+			assert.ErrVal(t, err).Nil().Fatal()
+		}},
+		{"changes_external_diff", "diff.external", func(t *testing.T, wsDir string) {
+			addCommit(t, wsDir, "feature.go", "package main", "Add feature")
+			info, err := Changes(wsDir, "")
+			assert.ErrVal(t, err).Nil().Fatal()
+			assert.Contains(t, info.Diff, "feature.go")
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			wsDir := initTestRepo(t, "Agent", "agent@test.dev")
+			marker := plantCommand(t, wsDir, tt.key)
+
+			tt.read(t, wsDir)
+
+			assert.NoPathExists(t, marker)
 		})
 	}
 }

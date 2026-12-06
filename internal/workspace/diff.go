@@ -31,15 +31,15 @@ func Changes(dir, base string) (*DiffInfo, error) {
 	if err != nil {
 		return nil, fmt.Errorf("root: %w", err)
 	}
-	logOut, err := gitOutput("-C", dir, "log", "--oneline", base+"..HEAD")
+	logOut, err := wsGit(dir, "log", "--oneline", base+"..HEAD")
 	if err != nil {
 		return nil, fmt.Errorf("log: %w", err)
 	}
-	stat, err := gitOutput("-C", dir, "diff", "--stat", base, "HEAD")
+	stat, err := wsGit(dir, "diff", "--no-ext-diff", "--no-textconv", "--stat", base, "HEAD")
 	if err != nil {
 		return nil, fmt.Errorf("stat: %w", err)
 	}
-	diff, err := gitOutput("-C", dir, "diff", base, "HEAD")
+	diff, err := wsGit(dir, "diff", "--no-ext-diff", "--no-textconv", base, "HEAD")
 	if err != nil {
 		return nil, err
 	}
