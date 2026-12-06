@@ -11,7 +11,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/i-zaitsev/dwoe/internal/cli"
-	"github.com/i-zaitsev/dwoe/internal/workspace"
+	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/pkg/cmd"
 )
 
@@ -38,7 +38,7 @@ func (c *cmdList) Parse(args []string) error {
 		return cmd.ScopedError(c, err)
 	}
 	if c.format != "table" && c.format != "json" {
-		return cmd.ScopedError(c, cmd.ArgInvalid("-format "+c.format))
+		return cmd.ScopedError(c, cmd.ArgInvalid("--format "+c.format))
 	}
 	return nil
 }
@@ -47,12 +47,7 @@ func (c *cmdList) Parse(args []string) error {
 func (c *cmdList) Run(e *cli.Env) error {
 	slog.Info("cli: list", "format", c.format)
 
-	manager, err := e.Manager()
-	if err != nil {
-		return cmd.ScopedError(c, err)
-	}
-
-	workspaces, err := manager.List()
+	workspaces, err := e.Viewer().List()
 	if err != nil {
 		return cmd.ScopedError(c, err)
 	}
@@ -65,7 +60,7 @@ func (c *cmdList) Run(e *cli.Env) error {
 }
 
 // printTable writes workspaces as a tab-aligned table to stdout.
-func printTable(e *cli.Env, wss []*workspace.Workspace) error {
+func printTable(e *cli.Env, wss []*run.Run) error {
 	if len(wss) == 0 {
 		e.Print("No workspaces found.\n")
 		return nil
@@ -87,7 +82,7 @@ func printTable(e *cli.Env, wss []*workspace.Workspace) error {
 }
 
 // printJSON writes workspaces as indented JSON to stdout.
-func printJSON(e *cli.Env, wss []*workspace.Workspace) error {
+func printJSON(e *cli.Env, wss []*run.Run) error {
 	enc := json.NewEncoder(e.Stdout())
 	enc.SetIndent("", "  ")
 	return enc.Encode(wss)

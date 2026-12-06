@@ -49,3 +49,14 @@ func ReadFile(t *testing.T, path string) string {
 	}
 	return string(data)
 }
+
+// RunDir creates a minimal run directory for id under dataDir and returns its path.
+func RunDir(t *testing.T, dataDir, id, name string) string {
+	t.Helper()
+	basePath := filepath.Join(dataDir, "workspaces", id)
+	MkdirAll(t, filepath.Join(basePath, "workspace"))
+	MkdirAll(t, filepath.Join(basePath, "logs", "agent"))
+	WriteFile(t, filepath.Join(basePath, "config.yaml"),
+		"name: "+name+"\nsource:\n  local_path: "+t.TempDir()+"\n")
+	return basePath
+}

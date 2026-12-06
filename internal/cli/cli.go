@@ -7,6 +7,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,10 +17,12 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/i-zaitsev/dwoe/internal/docker"
 	logpkg "github.com/i-zaitsev/dwoe/internal/log"
+	"github.com/i-zaitsev/dwoe/internal/run"
+	"github.com/i-zaitsev/dwoe/internal/state"
 	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/version"
-	"github.com/i-zaitsev/dwoe/internal/workspace"
 	"github.com/i-zaitsev/pkg/cmd"
 )
 
@@ -49,7 +52,7 @@ func RegisterCommands(r map[string]Command) {
 }
 
 // Run executes a command in the given Env.
-// The Env decouples command execution from stdio, context and workspace manager.
+// The Env decouples command execution from stdio, context and the run viewer and runner.
 // These parameters depend on the requirements and can be configured before execution.
 func Run(env *Env, args []string) error {
 	global, rest, err := parseGlobalFlags(args)
@@ -109,9 +112,12 @@ func Run(env *Env, args []string) error {
 		env.sourceDir = abs
 	}
 
-	env.newManager = func() (*workspace.Manager, error) {
-		// creates a new workspace manager in the provided directory
-		return workspace.NewManager(global.dataDir)
+	store := state.NewStore(global.dataDir)
+	env.newViewer = func() *run.Viewer {
+		return run.NewViewer(global.dataDir, store)
+	}
+	env.newRunner = func() (*run.Runner, error) {
+		return newDockerRunner(global.dataDir, store)
 	}
 
 	if len(rest) == 0 {
@@ -201,4 +207,17 @@ func printCmdUsage(env *Env, c Command) {
 		env.Print("Usage: %s %s\n\n", Prog, c.Name())
 	}
 	env.Print("%s\n", c.Desc())
+}
+
+// newDockerRunner creates a runner that executes runs in Docker.
+func newDockerRunner(dataDir string, store run.Store) (*run.Runner, error) {
+	client, err := docker.NewClient()
+	if err != nil {
+		return nil, fmt.Errorf("cannot create docker client: %w", err)
+	}
+	if err = client.Ping(context.Background()); err != nil {
+		_ = client.Close()
+		return nil, fmt.Errorf("cannot connect to Docker: %w", err)
+	}
+	return run.NewRunner(dataDir, store, docker.NewRuntime(client)), nil
 }

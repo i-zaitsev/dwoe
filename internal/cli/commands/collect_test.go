@@ -11,7 +11,8 @@ import (
 	"time"
 
 	"github.com/i-zaitsev/dwoe/internal/batch"
-	"github.com/i-zaitsev/dwoe/internal/state"
+	"github.com/i-zaitsev/dwoe/internal/cli"
+	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/pkg/assert"
 	"github.com/i-zaitsev/pkg/cmd"
 )
@@ -56,7 +57,7 @@ func TestCollectCmd_Parse(t *testing.T) {
 
 func TestCollectCmd_Parse_Errors(t *testing.T) {
 	t.Parallel()
-	checkParseFails(t, new(cmdCollect))
+	checkParseFails(t, func() cli.Command { return new(cmdCollect) })
 }
 
 func TestCollectCmd_Parse_MissingFlags(t *testing.T) {
@@ -86,10 +87,10 @@ func TestCollectCmd_Parse_Batch(t *testing.T) {
 func TestCollectCmd_Run_Single(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
-	setup.state.Data["ws-1"] = createWorkspace(t, t.TempDir(), "ws-1", "completed", nil)
+	setup.seed(t, "ws-1", "completed", nil)
 	cmd := &cmdCollect{
 		nameOrID: "ws-1", repo: "/tmp/repo", branch: "feat/x",
-		collect: func(_, _, _ string) (int, error) { return 3, nil },
+		collect: func(_, _, _, _ string) (int, error) { return 3, nil },
 	}
 
 	err := cmd.Run(setup.env)
@@ -104,13 +105,13 @@ func TestCollectCmd_Run_Batch_collectsOneAtATime(t *testing.T) {
 	rec := &batch.Record{ID: "b1", SourceDir: t.TempDir()}
 	for i := range 3 {
 		id := fmt.Sprintf("ws-%d", i)
-		setup.state.Data[id] = createWorkspace(t, t.TempDir(), id, "completed", nil)
+		setup.seed(t, id, "completed", nil)
 		rec.Entries = append(rec.Entries, batch.Entry{WorkspaceID: id, Branch: "br-" + id})
 	}
 	assert.ErrVal(t, batch.SaveRecord(setup.env.DataDir(), rec)).Nil().Fatal()
 
 	var active, peak, calls atomic.Int32
-	cmd := &cmdCollect{batchID: "b1", collect: func(_, _, _ string) (int, error) {
+	cmd := &cmdCollect{batchID: "b1", collect: func(_, _, _, _ string) (int, error) {
 		calls.Add(1)
 		cur := active.Add(1)
 		for {
@@ -138,13 +139,13 @@ func TestCollectCmd_Run_NotFound(t *testing.T) {
 
 	err := cmd.Run(setup.env)
 
-	assert.ErrVal(t, err).As(new(*state.NotFoundError)).Fatal()
+	assert.ErrVal(t, err).As(new(*run.NotFoundError)).Fatal()
 }
 
 func TestCollectCmd_Run_Running(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
-	setup.state.Data["ws-1"] = createWorkspace(t, t.TempDir(), "ws-1", "running", nil)
+	setup.seedRunning(t, "ws-1", nil)
 	cmd := &cmdCollect{nameOrID: "ws-1", repo: "/tmp", branch: "b"}
 
 	err := cmd.Run(setup.env)
@@ -155,7 +156,7 @@ func TestCollectCmd_Run_Running(t *testing.T) {
 func TestCollectCmd_Run_Pending(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
-	setup.state.Data["ws-1"] = createWorkspace(t, t.TempDir(), "ws-1", "pending", nil)
+	setup.seed(t, "ws-1", "pending", nil)
 	cmd := &cmdCollect{nameOrID: "ws-1", repo: "/tmp", branch: "b"}
 
 	err := cmd.Run(setup.env)

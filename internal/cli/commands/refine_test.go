@@ -1,9 +1,6 @@
 package commands
 
 import (
-	"context"
-	"io"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -116,12 +113,7 @@ func TestRefineCmd_Parse_UnknownFlag(t *testing.T) {
 
 func createCompletedParent(t *testing.T, setup *cmdTestSetup, id string) {
 	t.Helper()
-	dir := t.TempDir()
-	ws := createWorkspace(t, dir, id, "completed", refineNow())
-	if err := os.MkdirAll(filepath.Join(ws.BasePath, "workspace"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	setup.state.Data[id] = ws
+	setup.seed(t, id, "completed", refineNow())
 }
 
 func refineNow() *time.Time {
@@ -135,7 +127,11 @@ func TestRefineCmd_Run_RejectsActive(t *testing.T) {
 		t.Run(status, func(t *testing.T) {
 			t.Parallel()
 			setup := newCmdTestSetup(t)
-			setup.state.Data["ws-1"] = createWorkspace(t, t.TempDir(), "ws-1", status, refineNow())
+			if status == "running" {
+				setup.seedRunning(t, "ws-1", refineNow())
+			} else {
+				setup.seed(t, "ws-1", status, refineNow())
+			}
 			cmd := &cmdRefine{parentNameOrID: "ws-1", do: "extend it"}
 
 			err := cmd.Run(setup.env)
@@ -184,26 +180,21 @@ func TestRefineCmd_Run_Detach(t *testing.T) {
 		t.Parallel()
 		setup := newCmdTestSetup(t)
 		createCompletedParent(t, setup, "ws-done")
-		before := len(setup.state.Data)
+		before := setup.count(t)
 		cmd := &cmdRefine{parentNameOrID: "ws-done", do: "extend it", detach: true}
 
 		err := cmd.Run(setup.env)
 
 		assert.ErrVal(t, err).Nil().Fatal()
-		assert.Eq(t, len(setup.state.Data), before+1)
-		assert.Eq(t, setup.state.Data["ws-done"].Status, "completed")
+		assert.Eq(t, setup.count(t), before+1)
+		assert.Eq(t, setup.stored(t, "ws-done").Status, "completed")
 	})
 }
 
 func TestRefineCmd_Run_Attached(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
-	setup.docker.ContainerLogsFn = func(_ context.Context, _ string, _ bool) (io.ReadCloser, error) {
-		return logReader("log-line-1\n<promise>DONE</promise>\n"), nil
-	}
-	setup.docker.WaitContainerFn = func(_ context.Context, _ string) (int, error) {
-		return 0, nil
-	}
+	setup.script = exitWith(0, "log-line-1\n<promise>DONE</promise>\n")
 	createCompletedParent(t, setup, "ws-done")
 	cmd := &cmdRefine{parentNameOrID: "ws-done", do: "extend it"}
 

@@ -55,7 +55,7 @@ func (c *cmdFire) Parse(args []string) error {
 		return cmd.ScopedError(c, err)
 	}
 	if c.repo == "" {
-		return cmd.ScopedError(c, cmd.ArgMissing("repo"))
+		return cmd.ScopedError(c, cmd.ArgMissing("--repo"))
 	}
 	if c.do != "" && c.work != "" {
 		return cmd.ScopedError(c, cmd.ArgMutuallyExclusive("--do", "--work"))
@@ -115,17 +115,17 @@ func (c *cmdFire) Run(e *cli.Env) error {
 	}
 	cfg := task.NewFrom(seed, global)
 
-	manager, err := e.Manager()
+	runner, err := e.Runner()
 	if err != nil {
 		return cmd.ScopedError(c, err)
 	}
 
-	ws, err := manager.Create(cfg)
+	ws, err := runner.Create(cfg)
 	if err != nil {
 		return cmd.ScopedError(c, err)
 	}
 
-	if err := manager.Start(ctx, ws.ID); err != nil {
+	if err := runner.Start(ctx, ws.ID); err != nil {
 		return cmd.ScopedError(c, err)
 	}
 

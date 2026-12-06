@@ -8,8 +8,8 @@ import (
 	"fmt"
 
 	"github.com/i-zaitsev/dwoe/internal/cli"
+	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/dwoe/internal/task"
-	"github.com/i-zaitsev/dwoe/internal/workspace"
 	"github.com/i-zaitsev/pkg/cmd"
 )
 
@@ -23,32 +23,42 @@ func loadTaskConfig(taskPath, dataDir string) (*task.Config, error) {
 	return task.Load(taskPath, global)
 }
 
-// resolveWorkspace creates a manager from the env and resolves the named workspace,
-// returning an error if either step fails.
-func resolveWorkspace(c cli.Command, e *cli.Env, nameOrID string) (*workspace.Manager, *workspace.Workspace, error) {
-	manager, err := e.Manager()
+// viewRun resolves the named run for reading. It never talks to the runtime.
+func viewRun(c cli.Command, e *cli.Env, nameOrID string) (*run.Viewer, *run.Run, error) {
+	viewer := e.Viewer()
+	r, err := viewer.Resolve(nameOrID)
 	if err != nil {
 		return nil, nil, cmd.ScopedError(c, err)
 	}
-	ws, err := manager.Resolve(nameOrID)
-	if err != nil {
-		return nil, nil, cmd.ScopedError(c, err)
-	}
-	return manager, ws, nil
+	return viewer, r, nil
 }
 
-// resolveCompletedWorkspace creates a manager from the env and resolves a completed workspace.
-// It mirrors resolveWorkspace, but the resolved workspace must have a sentinel file.
-func resolveCompletedWorkspace(c cli.Command, e *cli.Env, nameOrID string) (*workspace.Workspace, error) {
-	manager, err := e.Manager()
+// resolveRun creates a runner from the env and resolves the named run,
+// returning an error if either step fails.
+func resolveRun(c cli.Command, e *cli.Env, nameOrID string) (*run.Runner, *run.Run, error) {
+	runner, err := e.Runner()
+	if err != nil {
+		return nil, nil, cmd.ScopedError(c, err)
+	}
+	r, err := runner.Resolve(nameOrID)
+	if err != nil {
+		return nil, nil, cmd.ScopedError(c, err)
+	}
+	return runner, r, nil
+}
+
+// resolveClosedRun creates a runner from the env and resolves a run that is no longer active.
+// A run that has finished but is still recorded as running is settled first.
+func resolveClosedRun(c cli.Command, e *cli.Env, nameOrID string) (*run.Run, error) {
+	runner, err := e.Runner()
 	if err != nil {
 		return nil, cmd.ScopedError(c, err)
 	}
-	ws, err := manager.ResolveCompleted(nameOrID)
+	r, err := runner.ResolveClosed(e.Context(), nameOrID)
 	if err != nil {
 		return nil, cmd.ScopedError(c, err)
 	}
-	return ws, nil
+	return r, nil
 }
 
 // applyTaskOverrides applies global env overrides (no-proxy and task name) to taskCfg,

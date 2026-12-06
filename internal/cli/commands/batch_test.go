@@ -6,10 +6,14 @@ package commands
 
 import (
 	"context"
+	"io"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/i-zaitsev/dwoe/internal/batch"
+	"github.com/i-zaitsev/dwoe/internal/cli"
+	"github.com/i-zaitsev/dwoe/internal/sandbox"
 	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/testutil"
 	"github.com/i-zaitsev/pkg/assert"
@@ -37,7 +41,7 @@ func TestBatchCmd_Parse(t *testing.T) {
 
 func TestBatchCmd_Parse_Errors(t *testing.T) {
 	t.Parallel()
-	checkParseFails(t, new(cmdBatch))
+	checkParseFails(t, func() cli.Command { return new(cmdBatch) })
 }
 
 func TestBatchCmd_Run(t *testing.T) {
@@ -78,13 +82,12 @@ func TestBatchCmd_Run_PartialFailure(t *testing.T) {
 	writeBatchTaskFile(t, batchDir, "alpha", srcDir)
 	writeBatchTaskFile(t, batchDir, "beta", srcDir)
 
-	var waitCalls int
-	setup.docker.WaitContainerFn = func(_ context.Context, _ string) (int, error) {
-		waitCalls++
-		if waitCalls == 1 {
-			return 1, nil
+	var started atomic.Int32
+	setup.script = func(context.Context, sandbox.Spec, io.Writer) int {
+		if started.Add(1) == 1 {
+			return 1
 		}
-		return 0, nil
+		return 0
 	}
 
 	cmd := &cmdBatch{

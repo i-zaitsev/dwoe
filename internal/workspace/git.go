@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -25,7 +26,7 @@ func CloneRepo(repoURL, localPath, branch string) error {
 	return git("clone", "--depth", "1", "--branch", branch, repoURL, localPath)
 }
 
-// CopyLocalDir copies all tracked files from src to dst, excluding .git.
+// CopyLocalDir copies all files from src to dst except .git.
 func CopyLocalDir(src, dst string) error {
 	return copyTree(src, dst, ".git")
 }
@@ -35,6 +36,8 @@ func CopyTree(src, dst string) error {
 	return copyTree(src, dst)
 }
 
+// copyTree copies the files of src to dst, skipping entries whose base name is
+// in excludes.
 func copyTree(src, dst string, excludes ...string) error {
 	slog.Info("git: copy", "src", src, "dst", dst, "excludes", excludes)
 	files, err := walkDir(src, excludes...)
@@ -125,7 +128,7 @@ func MergeBranches(repoPath string, branches []string, message string) error {
 
 // Collect applies workspace commits as patches onto a new branch in targetRepo.
 // The patches are applied in a temporary worktree, so the checkout of targetRepo stays as is.
-func Collect(workspaceDir, targetRepo, branch string) (n int, err error) {
+func Collect(workspaceDir, base, targetRepo, branch string) (n int, err error) {
 	slog.Info("git: collect", "workspace", workspaceDir, "repo", targetRepo, "branch", branch)
 
 	tmpDir, err := os.MkdirTemp("", "dwoe-patches-*")
@@ -134,7 +137,7 @@ func Collect(workspaceDir, targetRepo, branch string) (n int, err error) {
 	}
 	defer os.RemoveAll(tmpDir)
 
-	patches, err := formatPatches(workspaceDir, tmpDir)
+	patches, err := formatPatches(workspaceDir, base, tmpDir)
 	if err != nil {
 		return 0, fmt.Errorf("collect: %w", err)
 	}
@@ -179,22 +182,24 @@ func Collect(workspaceDir, targetRepo, branch string) (n int, err error) {
 }
 
 // ExportPatches writes git format-patch files from repoDir into outDir.
-func ExportPatches(repoDir, outDir string) (int, error) {
+func ExportPatches(repoDir, base, outDir string) (int, error) {
 	slog.Info("git: export-patches", "repo", repoDir, "outDir", outDir)
 
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return 0, fmt.Errorf("export-patches: %w", err)
 	}
 
-	patches, err := formatPatches(repoDir, outDir)
+	patches, err := formatPatches(repoDir, base, outDir)
 	if err != nil {
 		return 0, fmt.Errorf("export-patches: %w", err)
 	}
 	return len(patches), nil
 }
 
-func formatPatches(repoDir, outDir string) ([]string, error) {
-	base, err := gitOutput("-C", repoDir, "rev-list", "--max-parents=0", "HEAD")
+// formatPatches writes the commits of repoDir since base as patch files into
+// outDir and returns their paths. An empty base means the root commit.
+func formatPatches(repoDir, base, outDir string) ([]string, error) {
+	base, err := baseOrRoot(repoDir, base)
 	if err != nil {
 		return nil, err
 	}
@@ -204,22 +209,38 @@ func formatPatches(repoDir, outDir string) ([]string, error) {
 	return filepath.Glob(filepath.Join(outDir, "*.patch"))
 }
 
-func git(args ...string) error {
-	out, err := exec.Command("git", args...).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("git %v: %w\n%s", args, err, string(out))
+// baseOrRoot returns base, or the root commit of the repository in repoDir
+// when base is empty.
+func baseOrRoot(repoDir, base string) (string, error) {
+	if base != "" {
+		return base, nil
 	}
-	return nil
+	roots, err := gitOutput("-C", repoDir, "rev-list", "--max-parents=0", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	root, _, _ := strings.Cut(roots, "\n")
+	return root, nil
 }
 
+// git runs git with args and returns its error.
+func git(args ...string) error {
+	_, err := gitOutput(args...)
+	return err
+}
+
+// gitOutput runs git with args and returns its output without surrounding
+// whitespace. The error of a failed run includes the output.
 func gitOutput(args ...string) (string, error) {
 	out, err := exec.Command("git", args...).CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("git %v: %w\n%s", args, err, string(out))
 	}
-	return strings.Split(strings.TrimSpace(string(out)), "\n")[0], nil
+	return strings.TrimSpace(string(out)), nil
 }
 
+// validateGitURL returns an error unless rawURL is an http, https or
+// user@host:path URL.
 func validateGitURL(rawURL string) error {
 	if strings.HasPrefix(rawURL, "https://") || strings.HasPrefix(rawURL, "http://") {
 		return nil
@@ -230,6 +251,9 @@ func validateGitURL(rawURL string) error {
 	return fmt.Errorf("invalid git URL: %s", rawURL)
 }
 
+// walkDir returns the non-directory entries under root, relative to root,
+// skipping entries whose base name is in excludes. It fails if root is not a
+// directory.
 func walkDir(root string, excludes ...string) ([]string, error) {
 	info, err := os.Stat(root)
 	if err != nil {
@@ -249,28 +273,16 @@ func walkDir(root string, excludes ...string) ([]string, error) {
 		rel, _ := filepath.Rel(root, path)
 		name := filepath.Base(rel)
 		if d.IsDir() {
-			for _, ex := range excludes {
-				if name == ex {
-					return filepath.SkipDir
-				}
+			if slices.Contains(excludes, name) {
+				return filepath.SkipDir
 			}
 			return nil
 		}
-		for _, ex := range excludes {
-			if name == ex {
-				return nil
-			}
+		if slices.Contains(excludes, name) {
+			return nil
 		}
 		files = append(files, rel)
 		return nil
 	})
 	return files, err
-}
-
-func gitFullOutput(args ...string) (string, error) {
-	out, err := exec.Command("git", args...).CombinedOutput()
-	if err != nil {
-		return "", fmt.Errorf("git %v: %w\n%s", args, err, string(out))
-	}
-	return strings.TrimSpace(string(out)), nil
 }

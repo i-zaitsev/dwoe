@@ -13,7 +13,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/i-zaitsev/dwoe/internal/task/provider"
 	"github.com/i-zaitsev/dwoe/internal/testutil"
 	"github.com/i-zaitsev/pkg/assert"
 )
@@ -24,7 +23,6 @@ func TestMain(m *testing.M) {
 		_, _ = fmt.Fprintf(os.Stderr, "git unavailable: %v\n", err)
 		os.Exit(1)
 	}
-	provider.RegisterDefaultProviders()
 	os.Exit(m.Run())
 }
 
@@ -134,7 +132,7 @@ func TestCollect(t *testing.T) {
 
 	targetDir := initTestRepo(t, "Owner", "owner@test.dev")
 
-	n, err := Collect(wsDir, targetDir, "agent/feature")
+	n, err := Collect(wsDir, "", targetDir, "agent/feature")
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Eq(t, n, 2)
 
@@ -154,7 +152,7 @@ func TestCollect_NoAgentCommits(t *testing.T) {
 	wsDir := initTestRepo(t, "Agent", "agent@test.dev")
 	targetDir := initTestRepo(t, "Owner", "owner@test.dev")
 
-	n, err := Collect(wsDir, targetDir, "agent/empty")
+	n, err := Collect(wsDir, "", targetDir, "agent/empty")
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Zero(t, n)
 }
@@ -169,7 +167,7 @@ func TestCollect_BranchExists(t *testing.T) {
 	mustGit(t, "-C", targetDir, "checkout", "-b", "taken")
 	mustGit(t, "-C", targetDir, "checkout", "main")
 
-	_, err := Collect(wsDir, targetDir, "taken")
+	_, err := Collect(wsDir, "", targetDir, "taken")
 	assert.ErrVal(t, err).NotNil().Fatal()
 }
 
@@ -233,7 +231,7 @@ func TestExportPatches(t *testing.T) {
 	addCommit(t, wsDir, "feature_test.go", "package main", "Add tests")
 
 	outDir := filepath.Join(t.TempDir(), "patches")
-	n, err := ExportPatches(wsDir, outDir)
+	n, err := ExportPatches(wsDir, "", outDir)
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Eq(t, n, 2)
 
@@ -257,7 +255,7 @@ func TestExportPatches_NoAgentCommits(t *testing.T) {
 	wsDir := initTestRepo(t, "Agent", "agent@test.dev")
 
 	outDir := filepath.Join(t.TempDir(), "patches")
-	n, err := ExportPatches(wsDir, outDir)
+	n, err := ExportPatches(wsDir, "", outDir)
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Zero(t, n)
 }
@@ -269,7 +267,7 @@ func TestExportPatches_PatchesApplyCleanly(t *testing.T) {
 	addCommit(t, wsDir, "new.go", "package new", "Add new file")
 
 	outDir := filepath.Join(t.TempDir(), "patches")
-	n, err := ExportPatches(wsDir, outDir)
+	n, err := ExportPatches(wsDir, "", outDir)
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Eq(t, n, 1)
 
@@ -447,7 +445,7 @@ func TestCollect_Concurrent_allBranchesCreated(t *testing.T) {
 	errs := make([]error, count)
 	for i := range count {
 		wg.Go(func() {
-			_, errs[i] = Collect(wsDirs[i], targetDir, branches[i])
+			_, errs[i] = Collect(wsDirs[i], "", targetDir, branches[i])
 		})
 	}
 	wg.Wait()
@@ -476,7 +474,7 @@ func TestCollect_DirtyTarget_leavesCheckoutAlone(t *testing.T) {
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.ErrVal(t, f.Close()).Nil().Fatal()
 
-	n, err := Collect(wsDir, targetDir, "agent/edit")
+	n, err := Collect(wsDir, "", targetDir, "agent/edit")
 
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Eq(t, n, 1)
@@ -531,7 +529,7 @@ func TestCollect_UncommittedWork(t *testing.T) {
 			tc.prepare(t, wsDir)
 			targetDir := initTestRepo(t, "Owner", "owner@test.dev")
 
-			n, err := Collect(wsDir, targetDir, "agent/work")
+			n, err := Collect(wsDir, "", targetDir, "agent/work")
 
 			if tc.wantErr {
 				assert.ErrVal(t, err).NotNil().Fatal()

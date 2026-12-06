@@ -42,21 +42,19 @@ func runCLI(t *testing.T, args ...string) string {
 func writeTaskYAML(t *testing.T, dir, name, image, localPath string) string {
 	t.Helper()
 	return testutil.WriteTaskFile(t, filepath.Join(dir, "task.yaml"), &task.Config{
-		Name:    name,
-		Source:  task.Source{LocalPath: localPath},
-		Agent:   &task.Agent{Provider: provider.Provider{Model: "test"}, Image: image, MaxTurns: 1},
-		Network: task.Network{Name: "clitest-" + name},
+		Name:   name,
+		Source: task.Source{LocalPath: localPath},
+		Agent:  &task.Agent{Provider: provider.Provider{Model: "test"}, Image: image, MaxTurns: 1},
 	})
 }
 
 func writeBatchTaskYAML(t *testing.T, dir, taskName, image, localPath string) string {
 	t.Helper()
 	return testutil.WriteBatchTaskFile(t, dir, &task.Config{
-		Name:    taskName,
-		Source:  task.Source{LocalPath: localPath},
-		Agent:   &task.Agent{Provider: provider.Provider{Model: "test"}, Image: image, MaxTurns: 1},
-		Network: task.Network{Name: "clitest-batch-" + taskName},
-		Git:     &task.GitUser{Name: "Test", Email: "test@test.dev"},
+		Name:   taskName,
+		Source: task.Source{LocalPath: localPath},
+		Agent:  &task.Agent{Provider: provider.Provider{Model: "test"}, Image: image, MaxTurns: 1},
+		Git:    &task.GitUser{Name: "Test", Email: "test@test.dev"},
 	})
 }
 

@@ -7,7 +7,8 @@ package commands
 import (
 	"testing"
 
-	"github.com/i-zaitsev/dwoe/internal/state"
+	"github.com/i-zaitsev/dwoe/internal/cli"
+	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/pkg/assert"
 	"github.com/i-zaitsev/pkg/cmd"
 )
@@ -54,7 +55,7 @@ func TestPatchesCmd_Parse_Batch(t *testing.T) {
 
 func TestPatchesCmd_Parse_Errors(t *testing.T) {
 	t.Parallel()
-	checkParseFails(t, new(cmdPatches))
+	checkParseFails(t, func() cli.Command { return new(cmdPatches) })
 }
 
 func TestPatchesCmd_Parse_MissingDir(t *testing.T) {
@@ -70,10 +71,10 @@ func TestPatchesCmd_Parse_MissingNameOrID(t *testing.T) {
 func TestPatchesCmd_Run_Single(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
-	setup.state.Data["ws-1"] = createWorkspace(t, t.TempDir(), "ws-1", "completed", nil)
+	setup.seed(t, "ws-1", "completed", nil)
 	cmd := &cmdPatches{
 		nameOrID: "ws-1", dir: t.TempDir(),
-		exportPatch: func(_, _ string) (int, error) { return 5, nil },
+		exportPatch: func(_, _, _ string) (int, error) { return 5, nil },
 	}
 
 	err := cmd.Run(setup.env)
@@ -89,13 +90,13 @@ func TestPatchesCmd_Run_NotFound(t *testing.T) {
 
 	err := cmd.Run(setup.env)
 
-	assert.ErrVal(t, err).As(new(*state.NotFoundError)).Fatal()
+	assert.ErrVal(t, err).As(new(*run.NotFoundError)).Fatal()
 }
 
 func TestPatchesCmd_Run_Running(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
-	setup.state.Data["ws-1"] = createWorkspace(t, t.TempDir(), "ws-1", "running", nil)
+	setup.seedRunning(t, "ws-1", nil)
 	cmd := &cmdPatches{nameOrID: "ws-1", dir: t.TempDir()}
 
 	assert.ErrVal(t, cmd.Run(setup.env)).NotNil().Fatal()

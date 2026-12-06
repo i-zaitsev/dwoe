@@ -37,7 +37,7 @@ func (c *cmdInspect) Parse(args []string) error {
 func (c *cmdInspect) Run(e *cli.Env) error {
 	slog.Info("cli: inspect", "nameOrID", c.nameOrID)
 
-	_, ws, err := resolveWorkspace(c, e, c.nameOrID)
+	_, ws, err := viewRun(c, e, c.nameOrID)
 	if err != nil {
 		return err
 	}
@@ -49,24 +49,22 @@ func (c *cmdInspect) Run(e *cli.Env) error {
 		e.Print("Parent:     %s\n", ws.ParentID)
 	}
 	e.Print("BasePath:   %s\n", ws.BasePath)
-	e.Print("Agent:      %s\n", containerOrNone(ws.ContainerIDs, "agent"))
-	e.Print("Proxy:      %s\n", containerOrNone(ws.ContainerIDs, "proxy"))
-	e.Print("NetworkID:  %s\n", ws.NetworkID)
+	e.Print("Sandbox:    %s\n", nameOrNone(ws.Sandbox))
 	e.Print("Created:    %s\n", cli.FmtTime(ws.CreatedAt))
 	e.Print("Started:    %s\n", cli.FmtTime(ws.StartedAt))
 	e.Print("Finished:   %s\n", cli.FmtTime(ws.FinishedAt))
 
-	if c.desc {
+	if c.desc && ws.Task != nil {
 		e.Print("--------------------\n")
-		e.Print("%s\n", ws.Config.Description)
+		e.Print("%s\n", ws.Task.Description)
 	}
 
 	return nil
 }
 
-func containerOrNone(ids map[string]string, key string) string {
-	if v := ids[key]; v != "" {
-		return v
+func nameOrNone(name string) string {
+	if name != "" {
+		return name
 	}
 	return "(none)"
 }

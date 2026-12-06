@@ -43,12 +43,12 @@ func (c *cmdStart) Parse(args []string) error {
 func (c *cmdStart) Run(e *cli.Env) error {
 	slog.Info("cli: start", "nameOrID", c.nameOrID)
 
-	manager, ws, err := resolveWorkspace(c, e, c.nameOrID)
+	runner, ws, err := resolveRun(c, e, c.nameOrID)
 	if err != nil {
 		return err
 	}
 
-	if err := manager.Start(e.Context(), ws.ID); err != nil {
+	if err := runner.Start(e.Context(), ws.ID); err != nil {
 		return err
 	}
 

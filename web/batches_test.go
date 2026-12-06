@@ -12,7 +12,7 @@ import (
 	"github.com/i-zaitsev/pkg/assert"
 
 	"github.com/i-zaitsev/dwoe/internal/batch"
-	"github.com/i-zaitsev/dwoe/internal/state"
+	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/workspace"
 )
@@ -23,20 +23,20 @@ var (
 	t2 = t0.Add(2 * time.Hour)
 )
 
-func batchWorkspace(id string, started, finished *time.Time) *workspace.Workspace {
-	sw := state.EmptyWorkspace(id, "name-"+id)
+func batchWorkspace(id string, started, finished *time.Time) *run.Run {
+	sw := &run.Record{ID: id, Name: "name-" + id}
 	sw.StartedAt = started
 	sw.FinishedAt = finished
-	return workspace.New(sw, &task.Config{})
+	return &run.Run{Record: sw, Task: &task.Config{}}
 }
 
 // lookupIn resolves workspaces from a map, like the manager does from its store.
-func lookupIn(known map[string]*workspace.Workspace) lookupFunc {
-	return func(id string) (*workspace.Workspace, error) {
+func lookupIn(known map[string]*run.Run) lookupFunc {
+	return func(id string) (*run.Run, error) {
 		if ws, ok := known[id]; ok {
 			return ws, nil
 		}
-		return nil, &state.NotFoundError{ID: id}
+		return nil, &run.NotFoundError{ID: id}
 	}
 }
 
@@ -68,14 +68,14 @@ func TestBatchIndex(t *testing.T) {
 func TestSummarizeBatch(t *testing.T) {
 	tests := []struct {
 		name         string
-		known        map[string]*workspace.Workspace
+		known        map[string]*run.Run
 		wantWorkers  int
 		wantStarted  *time.Time
 		wantFinished *time.Time
 	}{
 		{
 			name: "all_finished",
-			known: map[string]*workspace.Workspace{
+			known: map[string]*run.Run{
 				"ws-1": batchWorkspace("ws-1", &t1, &t2),
 				"ws-2": batchWorkspace("ws-2", &t0, &t1),
 			},
@@ -83,7 +83,7 @@ func TestSummarizeBatch(t *testing.T) {
 		},
 		{
 			name: "one_running_keeps_finish_empty",
-			known: map[string]*workspace.Workspace{
+			known: map[string]*run.Run{
 				"ws-1": batchWorkspace("ws-1", &t0, &t1),
 				"ws-2": batchWorkspace("ws-2", &t1, nil),
 			},
@@ -91,14 +91,14 @@ func TestSummarizeBatch(t *testing.T) {
 		},
 		{
 			name: "unresolved_workspaces_are_not_workers",
-			known: map[string]*workspace.Workspace{
+			known: map[string]*run.Run{
 				"ws-1": batchWorkspace("ws-1", &t0, &t1),
 			},
 			wantWorkers: 1, wantStarted: &t0, wantFinished: &t1,
 		},
 		{
 			name:        "nothing_resolves",
-			known:       map[string]*workspace.Workspace{},
+			known:       map[string]*run.Run{},
 			wantWorkers: 0, wantStarted: nil, wantFinished: nil,
 		},
 	}
@@ -115,7 +115,7 @@ func TestSummarizeBatch(t *testing.T) {
 }
 
 func TestBatchChanges(t *testing.T) {
-	known := map[string]*workspace.Workspace{
+	known := map[string]*run.Run{
 		"ws-1": batchWorkspace("ws-1", &t0, &t1),
 		"ws-2": batchWorkspace("ws-2", &t0, &t1),
 	}

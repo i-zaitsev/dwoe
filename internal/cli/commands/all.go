@@ -29,6 +29,7 @@ func Registry() (map[string]cli.Command, error) {
 		new(cmdList),
 		new(cmdLogs),
 		new(cmdStatus),
+		new(cmdSync),
 		new(cmdVersion),
 		new(cmdWeb),
 	}

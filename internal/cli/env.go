@@ -8,31 +8,33 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"log/slog"
+	"sync"
 
-	"github.com/i-zaitsev/dwoe/internal/workspace"
+	"github.com/i-zaitsev/dwoe/internal/run"
 )
 
 // Env is a command execution environment.
 //
 // Each command should print its user-facing output and errors via Env and avoid
 // printing directly to ensure that the commands are decoupled from I/O ops.
-// Additionally, the Env provides a method to construct a workspace manager, which
-// might be a different implementation depending on the context. (E.g., testing.)
+// Additionally, the Env provides the run viewer and runner, which might be
+// different implementations depending on the context. (E.g., testing.)
 //
 // The use of ctx is up to the commands. The main function injects this value, which
 // might enable interruptions and timeouts. By default, a simple [context.Background]
 // is used.
 type Env struct {
-	stdout     io.Writer
-	stderr     io.Writer
-	ctx        context.Context
-	dataDir    string
-	sourceDir  string
-	model      string
-	taskName   string
-	noProxy    bool
-	newManager func() (*workspace.Manager, error)
+	mu        sync.Mutex
+	stdout    io.Writer
+	stderr    io.Writer
+	ctx       context.Context
+	dataDir   string
+	sourceDir string
+	model     string
+	taskName  string
+	noProxy   bool
+	newViewer func() *run.Viewer
+	newRunner func() (*run.Runner, error)
 }
 
 // NewEnv creates an Env that writes to the given stdout and stderr writers.
@@ -59,19 +61,14 @@ func (e *Env) DataDir() string {
 	return e.dataDir
 }
 
-// Manager returns a new instance.
-// The created instance is immediately used to sync the state of workspaces.
-// If creation or syncing fails, the error is returned.
-func (e *Env) Manager() (*workspace.Manager, error) {
-	m, errNew := e.newManager()
-	if errNew != nil {
-		return nil, errNew
-	}
-	if errSync := m.SyncAll(e.ctx); errSync != nil {
-		slog.Warn("env: sync-all", "err", errSync)
-		return nil, errSync
-	}
-	return m, nil
+// Viewer returns the read-only view of runs. It never talks to the runtime.
+func (e *Env) Viewer() *run.Viewer {
+	return e.newViewer()
+}
+
+// Runner returns the runner that creates, starts and closes runs.
+func (e *Env) Runner() (*run.Runner, error) {
+	return e.newRunner()
 }
 
 // Context returns the environment's context.
@@ -81,11 +78,15 @@ func (e *Env) Context() context.Context {
 
 // Print writes formatted output to stdout.
 func (e *Env) Print(format string, args ...any) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	_, _ = fmt.Fprintf(e.stdout, format, args...)
 }
 
 // Error writes formatted output to stderr.
 func (e *Env) Error(format string, args ...any) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	_, _ = fmt.Fprintf(e.stderr, format, args...)
 }
 
@@ -123,7 +124,12 @@ func (e *Env) TaskName() string { return e.taskName }
 // SetTaskName sets the global task name override.
 func (e *Env) SetTaskName(v string) { e.taskName = v }
 
-// SetNewManager replaces the factory function used to create a workspace manager.
-func (e *Env) SetNewManager(fn func() (*workspace.Manager, error)) {
-	e.newManager = fn
+// SetNewViewer replaces the factory function used to create a run viewer.
+func (e *Env) SetNewViewer(fn func() *run.Viewer) {
+	e.newViewer = fn
+}
+
+// SetNewRunner replaces the factory function used to create a runner.
+func (e *Env) SetNewRunner(fn func() (*run.Runner, error)) {
+	e.newRunner = fn
 }

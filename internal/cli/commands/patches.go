@@ -12,6 +12,7 @@ import (
 	"github.com/i-zaitsev/dwoe/internal/batch"
 	"github.com/i-zaitsev/dwoe/internal/cli"
 	"github.com/i-zaitsev/dwoe/internal/cli/batchinfo"
+	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/dwoe/internal/workspace"
 	"github.com/i-zaitsev/pkg/cmd"
 )
@@ -30,7 +31,7 @@ type cmdPatches struct {
 	nameOrID    string
 	batchID     string
 	dir         string
-	exportPatch func(repoDir, outDir string) (int, error)
+	exportPatch func(repoDir, base, outDir string) (int, error)
 }
 
 // newCmdPatches creates a new cmdPatches with the default export function.
@@ -81,12 +82,12 @@ func (c *cmdPatches) Run(e *cli.Env) error {
 func (c *cmdPatches) runSingle(e *cli.Env) error {
 	slog.Info("cli: patches", "nameOrID", c.nameOrID, "dir", c.dir)
 
-	ws, err := resolveCompletedWorkspace(c, e, c.nameOrID)
+	ws, err := resolveClosedRun(c, e, c.nameOrID)
 	if err != nil {
 		return err
 	}
 
-	n, err := c.exportPatch(ws.WorkDir(), c.dir)
+	n, err := c.exportPatch(ws.Dir().Work(), ws.BaseRev, c.dir)
 	if err != nil {
 		return cmd.ScopedError(c, err)
 	}
@@ -101,7 +102,7 @@ func (c *cmdPatches) runSingle(e *cli.Env) error {
 }
 
 // runBatch exports patches from each workspace in a batch into per-branch subdirectories.
-// Each result is collected as a group of patches saved to dir.
+// Each result is collected as a group of patches saved to dir/<branch>.
 func (c *cmdPatches) runBatch(e *cli.Env) error {
 	slog.Info("cli: patches-batch", "batchID", c.batchID, "dir", c.dir)
 
@@ -110,8 +111,8 @@ func (c *cmdPatches) runBatch(e *cli.Env) error {
 		return cmd.ScopedError(c, err)
 	}
 
-	results, err := batchinfo.Collect(e, rec, func(ws *workspace.Workspace, entry batch.Entry) (int, error) {
-		return c.exportPatch(ws.WorkDir(), filepath.Join(c.dir, entry.Branch))
+	results, err := batchinfo.Collect(e, rec, func(ws *run.Run, entry batch.Entry) (int, error) {
+		return c.exportPatch(ws.Dir().Work(), ws.BaseRev, filepath.Join(c.dir, entry.Branch))
 	})
 	if err != nil {
 		return cmd.ScopedError(c, err)

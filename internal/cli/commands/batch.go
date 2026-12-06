@@ -17,6 +17,7 @@ import (
 
 	"github.com/i-zaitsev/dwoe/internal/batch"
 	"github.com/i-zaitsev/dwoe/internal/cli"
+	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/workspace"
 	"github.com/i-zaitsev/pkg/cmd"
@@ -27,8 +28,8 @@ import (
 // The subcommand runs multiple tasks in separate workspaces. Each workspace is a standalone
 // copy/checkout of the working repository. The command starts workers and waits for results.
 // At the end of waiting, it reports the number of succeeded and failed workers.
-
-// The loadConfig and ensureRepo injected to enable dependency-free testing.
+//
+// The loadConfig and ensureRepo are injected to enable dependency-free testing.
 // The loadConfig function reads each task file from the dir and ensures they are valid.
 // The ensureRepo function checks if the local repo configured in the task is ready for work.
 type cmdBatch struct {
@@ -87,7 +88,7 @@ func (c *cmdBatch) Run(e *cli.Env) error {
 		return err
 	}
 
-	manager, err := e.Manager()
+	runner, err := e.Runner()
 	if err != nil {
 		return cmd.ScopedError(c, err)
 	}
@@ -114,7 +115,7 @@ func (c *cmdBatch) Run(e *cli.Env) error {
 
 	e.Print("Batch ID: %s\n", rec.ID)
 
-	return c.waitAll(e, manager, started)
+	return c.waitAll(e, runner, started)
 }
 
 // resolveBatchRepo ensures that the repo used by each batch task is ready.
@@ -159,15 +160,15 @@ func (c *cmdBatch) resolveBatchRepo(taskFiles []string, dataDir, sourceDir strin
 func (c *cmdBatch) startAll(e *cli.Env, taskFiles []string) (ids, started []string, err error) {
 	slog.Debug("cli: batch", "phase", "start-all")
 	for _, tf := range taskFiles {
-		run := &cmdRun{taskPath: tf, detach: true}
-		if errRun := run.Run(e); errRun != nil {
-			if !errors.Is(errRun, workspace.ErrWorkspaceDone) {
+		one := &cmdRun{taskPath: tf, detach: true}
+		if errRun := one.Run(e); errRun != nil {
+			if !errors.Is(errRun, run.ErrWorkspaceDone) {
 				return nil, nil, cmd.ScopedError(c, errRun)
 			}
 		} else {
-			started = append(started, run.createdID)
+			started = append(started, one.createdID)
 		}
-		ids = append(ids, run.createdID)
+		ids = append(ids, one.createdID)
 	}
 	return ids, started, nil
 }
@@ -175,7 +176,7 @@ func (c *cmdBatch) startAll(e *cli.Env, taskFiles []string) (ids, started []stri
 // waitAll waits for all tasks to complete.
 // The started tasks are running in detached mode. The waiting function creates a polling goroutine
 // for each task. The goroutine blocks until the task completes.
-func (c *cmdBatch) waitAll(e *cli.Env, manager *workspace.Manager, ids []string) error {
+func (c *cmdBatch) waitAll(e *cli.Env, runner *run.Runner, ids []string) error {
 	e.Print("\nWaiting for %d workspace(s)...\n", len(ids))
 
 	type result struct {
@@ -190,17 +191,17 @@ func (c *cmdBatch) waitAll(e *cli.Env, manager *workspace.Manager, ids []string)
 		wg.Add(1)
 		go func(idx int, id string) {
 			defer wg.Done()
-			ws, err := manager.Get(id)
+			ws, err := runner.Get(id)
 			if err != nil {
-				results[idx] = result{name: id, status: workspace.StatusFailed}
+				results[idx] = result{name: id, status: run.StatusFailed}
 				return
 			}
-			exitCode, waitErr := manager.Wait(e.Context(), ws.ID)
-			status := workspace.StatusCompleted
+			exitCode, waitErr := runner.Wait(e.Context(), ws.ID)
+			status := run.StatusCompleted
 			if waitErr != nil || exitCode != 0 {
-				status = workspace.StatusFailed
+				status = run.StatusFailed
 			}
-			if err := manager.Cleanup(context.WithoutCancel(e.Context()), ws.ID); err != nil {
+			if err := runner.Cleanup(context.WithoutCancel(e.Context()), ws.ID); err != nil {
 				slog.Warn("batch: cleanup", "id", ws.ID, "err", err)
 			}
 			results[idx] = result{name: ws.Name, status: status}
@@ -211,7 +212,7 @@ func (c *cmdBatch) waitAll(e *cli.Env, manager *workspace.Manager, ids []string)
 
 	completed, failed := 0, 0
 	for _, r := range results {
-		if r.status == workspace.StatusCompleted {
+		if r.status == run.StatusCompleted {
 			completed++
 		} else {
 			failed++

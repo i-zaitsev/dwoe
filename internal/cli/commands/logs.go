@@ -11,14 +11,14 @@ import (
 	"log/slog"
 
 	"github.com/i-zaitsev/dwoe/internal/cli"
-	"github.com/i-zaitsev/dwoe/internal/workspace"
+	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/pkg/cmd"
 )
 
-// cmdLogs streams the container logs of a running workspace.
+// cmdLogs prints the stored log of a workspace.
 //
-// The command attaches to the agent container's log output and prints each
-// line to stdout until the container exits or the context is cancelled.
+// With the follow flag, the command keeps following the log until the run is
+// closed or the context is cancelled.
 type cmdLogs struct {
 	nameOrID string
 	follow   bool
@@ -31,7 +31,7 @@ func (c *cmdLogs) Args() string { return "<name|id>" }
 
 // Parse expects the arguments for the subcommand.
 // Requires a workspace name or ID as a positional argument. The follow flag
-// controls whether to stream logs continuously (default: true).
+// controls whether to follow logs continuously.
 func (c *cmdLogs) Parse(args []string) error {
 	fs := cmd.NewFlagSet(c)
 	fs.BoolVar(&c.follow, "follow", false, "follow the logs from container")
@@ -50,14 +50,14 @@ func (c *cmdLogs) Parse(args []string) error {
 func (c *cmdLogs) Run(e *cli.Env) error {
 	slog.Info("cli: logs", "nameOrID", c.nameOrID, "follow", c.follow)
 
-	manager, ws, err := resolveWorkspace(c, e, c.nameOrID)
+	viewer, ws, err := viewRun(c, e, c.nameOrID)
 	if err != nil {
 		return err
 	}
 
-	logs, err := manager.Logs(e.Context(), ws.ID, c.follow)
+	logs, err := viewer.Logs(e.Context(), ws.ID, c.follow)
 	if err != nil {
-		if ws.Status == workspace.StatusCompleted || ws.Status == workspace.StatusFailed {
+		if ws.Status == run.StatusCompleted || ws.Status == run.StatusFailed {
 			return cmd.ScopedError(c, errors.New("workspace destroyed, logs unavailable"))
 		}
 		return err

@@ -12,16 +12,17 @@ import (
 	"github.com/i-zaitsev/dwoe/internal/batch"
 	"github.com/i-zaitsev/dwoe/internal/cli"
 	"github.com/i-zaitsev/dwoe/internal/cli/batchinfo"
+	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/dwoe/internal/workspace"
 	"github.com/i-zaitsev/pkg/cmd"
 )
 
-// cmdCollect cherry-picks commits from a workspace into a target repo.
+// cmdCollect applies commits from a workspace into a target repo.
 //
-// The commits from a completed workspace are cherry-picked into a target git
-// repository on a new branch. Supports a single task/workspace (by name/id)
+// The commits from a completed workspace are applied as patches onto a new branch in a target git
+// repository. Supports a single task/workspace (by name/id)
 // or a batch of tasks (by batch id). Each task is expected to work on a
-// separate branch, which is copied directly into the target repository.
+// separate branch, which is applied to the target repository.
 //
 // See commands.cmdPatches for a more granular approach that collects the
 // work as a list of patch files.
@@ -32,7 +33,7 @@ type cmdCollect struct {
 	repo     string
 	branch   string
 	batchID  string
-	collect  func(workspaceDir, targetRepo, branch string) (int, error)
+	collect  func(workspaceDir, base, targetRepo, branch string) (int, error)
 }
 
 // newCmdCollect creates a new cmdCollect.
@@ -89,12 +90,12 @@ func (c *cmdCollect) Run(e *cli.Env) error {
 func (c *cmdCollect) runSingle(e *cli.Env) error {
 	slog.Info("cli: collect-single", "nameOrID", c.nameOrID, "repo", c.repo, "branch", c.branch)
 
-	ws, err := resolveCompletedWorkspace(c, e, c.nameOrID)
+	ws, err := resolveClosedRun(c, e, c.nameOrID)
 	if err != nil {
 		return err
 	}
 
-	n, err := c.collect(ws.WorkDir(), c.repo, c.branch)
+	n, err := c.collect(ws.Dir().Work(), ws.BaseRev, c.repo, c.branch)
 	if err != nil {
 		return cmd.ScopedError(c, err)
 	}
@@ -122,10 +123,10 @@ func (c *cmdCollect) runBatch(e *cli.Env) error {
 	e.Print("Started collecting workspaces:\n")
 
 	var mu sync.Mutex
-	results, err := batchinfo.Collect(e, rec, func(ws *workspace.Workspace, entry batch.Entry) (int, error) {
+	results, err := batchinfo.Collect(e, rec, func(ws *run.Run, entry batch.Entry) (int, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		return c.collect(ws.WorkDir(), rec.SourceDir, entry.Branch)
+		return c.collect(ws.Dir().Work(), ws.BaseRev, rec.SourceDir, entry.Branch)
 	})
 	if err != nil {
 		return cmd.ScopedError(c, err)

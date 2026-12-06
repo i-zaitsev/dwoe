@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Package web connects the dashboard of package hio to dwoe: it implements the
-// dashboard models over the workspace manager and runs the server.
+// dashboard models over the read-only view of runs and runs the server.
 package web
 
 import (
@@ -14,8 +14,9 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/i-zaitsev/dwoe/internal/run"
+	"github.com/i-zaitsev/dwoe/internal/state"
 	"github.com/i-zaitsev/dwoe/internal/task/provider"
-	"github.com/i-zaitsev/dwoe/internal/workspace"
 	"github.com/i-zaitsev/dwoe/pkg/hio"
 	"github.com/i-zaitsev/dwoe/pkg/hio/config"
 	"github.com/i-zaitsev/dwoe/pkg/hio/data"
@@ -36,13 +37,7 @@ func Main(args []string) int {
 
 	provider.RegisterDefaultProviders()
 
-	models, err := Open(env.DataDir())
-	if err != nil {
-		env.AppLog().Error(err.Error())
-		return 1
-	}
-
-	if err = Serve(context.Background(), env, models); err != nil {
+	if err = Serve(context.Background(), env, Open(env.DataDir())); err != nil {
 		env.AppLog().Error(err.Error())
 		return 1
 	}
@@ -50,24 +45,17 @@ func Main(args []string) int {
 	return 0
 }
 
-// NewModels returns the dashboard models over a workspace manager.
-func NewModels(mgr *workspace.Manager) data.Models {
+// NewModels returns the dashboard models over a read-only view of runs.
+func NewModels(view *run.Viewer) data.Models {
 	return data.Models{
-		Workspaces: &workspaceModel{mgr: mgr},
-		Batches:    &batchModel{mgr: mgr},
+		Workspaces: &workspaceModel{view: view},
+		Batches:    &batchModel{view: view},
 	}
 }
 
-// Open creates a workspace manager for datadir, syncs it, and returns models over it.
-func Open(datadir string) (data.Models, error) {
-	mgr, err := workspace.NewManager(datadir)
-	if err != nil {
-		return data.Models{}, err
-	}
-	if err = mgr.SyncAll(context.Background()); err != nil {
-		return data.Models{}, fmt.Errorf("sync workspaces: %w", err)
-	}
-	return NewModels(mgr), nil
+// Open returns models that read the runs stored in datadir.
+func Open(datadir string) data.Models {
+	return NewModels(run.NewViewer(datadir, state.NewStore(datadir)))
 }
 
 // Serve runs the dashboard until the server fails or ctx is done.

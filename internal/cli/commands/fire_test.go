@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/i-zaitsev/dwoe/internal/cli"
 	"github.com/i-zaitsev/dwoe/internal/testutil"
 	"github.com/i-zaitsev/pkg/assert"
 	"github.com/i-zaitsev/pkg/cmd"
@@ -62,7 +63,7 @@ func TestFireCmd_Parse_DoAndWorkConflict(t *testing.T) {
 
 func TestFireCmd_Parse_Errors(t *testing.T) {
 	t.Parallel()
-	checkParseFails(t, new(cmdFire))
+	checkParseFails(t, func() cli.Command { return new(cmdFire) })
 }
 
 func TestFireCmd_Run(t *testing.T) {

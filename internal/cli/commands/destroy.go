@@ -10,7 +10,7 @@ import (
 	"log/slog"
 
 	"github.com/i-zaitsev/dwoe/internal/cli"
-	"github.com/i-zaitsev/dwoe/internal/workspace"
+	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/pkg/cmd"
 )
 
@@ -20,7 +20,7 @@ var errWsRunning = errors.New("workspace is running")
 
 // cmdDestroy removes a workspace and all its associated resources.
 //
-// The command stops and removes containers, networks, and deletes the workspace
+// The command stops and removes the sandbox and deletes the workspace
 // directory from disk. By default, it refuses to destroy a running workspace;
 // use force to override. The all flag destroys every workspace.
 type cmdDestroy struct {
@@ -60,7 +60,7 @@ func (c *cmdDestroy) Parse(args []string) error {
 func (c *cmdDestroy) Run(e *cli.Env) error {
 	slog.Info("cli: destroy", "nameOrID", c.nameOrID, "force", c.force, "all", c.all)
 
-	manager, err := e.Manager()
+	runner, err := e.Runner()
 	if err != nil {
 		return cmd.ScopedError(c, err)
 	}
@@ -69,20 +69,20 @@ func (c *cmdDestroy) Run(e *cli.Env) error {
 		if !c.force {
 			return cmd.ScopedError(c, fmt.Errorf("--all: %w", cmd.ArgMissing("--force")))
 		}
-		return c.destroyAll(e, manager)
+		return c.destroyAll(e, runner)
 	}
 
-	ws, err := manager.Resolve(c.nameOrID)
+	ws, err := runner.Resolve(c.nameOrID)
 	if err != nil {
 		return cmd.ScopedError(c, err)
 	}
 
-	if ws.Status == workspace.StatusRunning && !c.force {
+	if ws.Status == run.StatusRunning && !c.force {
 		return cmd.ScopedError(c, errWsRunning)
 	}
 
 	e.Print("Destroying workspace: %s\n", ws.Name)
-	if err := manager.Destroy(e.Context(), ws.ID, workspace.DestroyOpts{}); err != nil {
+	if err := runner.Destroy(e.Context(), ws.ID, run.DestroyOpts{}); err != nil {
 		return err
 	}
 	e.Print("Workspace destroyed.\n")
@@ -90,8 +90,8 @@ func (c *cmdDestroy) Run(e *cli.Env) error {
 }
 
 // destroyAll iterates over every workspace and destroys each one.
-func (c *cmdDestroy) destroyAll(e *cli.Env, manager *workspace.Manager) error {
-	wss, err := manager.List()
+func (c *cmdDestroy) destroyAll(e *cli.Env, runner *run.Runner) error {
+	wss, err := runner.List()
 	if err != nil {
 		return cmd.ScopedError(c, err)
 	}
@@ -101,7 +101,7 @@ func (c *cmdDestroy) destroyAll(e *cli.Env, manager *workspace.Manager) error {
 	}
 	for _, ws := range wss {
 		e.Print("Destroying workspace: %s\n", ws.Name)
-		if err := manager.Destroy(e.Context(), ws.ID, workspace.DestroyOpts{}); err != nil {
+		if err := runner.Destroy(e.Context(), ws.ID, run.DestroyOpts{}); err != nil {
 			return err
 		}
 		e.Print("Workspace destroyed.\n")

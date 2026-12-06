@@ -6,22 +6,21 @@ package commands
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/i-zaitsev/dwoe/internal/cli"
-	"github.com/i-zaitsev/dwoe/internal/sentinel"
+	"github.com/i-zaitsev/dwoe/internal/run"
+	"github.com/i-zaitsev/dwoe/internal/sandbox"
 	"github.com/i-zaitsev/dwoe/internal/state"
 	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/task/provider"
-	"github.com/i-zaitsev/dwoe/internal/testfake"
 	"github.com/i-zaitsev/dwoe/internal/testutil"
-	"github.com/i-zaitsev/dwoe/internal/workspace"
 	"github.com/i-zaitsev/pkg/assert"
 	"github.com/i-zaitsev/pkg/cmd"
 )
@@ -31,35 +30,122 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+const blockEnv = "TEST_BLOCK"
+
 type cmdTestSetup struct {
-	env    *cli.Env
-	stdout *bytes.Buffer
-	stderr *bytes.Buffer
-	docker *testfake.FakeDocker
-	state  *testfake.FakeState
+	env     *cli.Env
+	stdout  *bytes.Buffer
+	stderr  *bytes.Buffer
+	dataDir string
+	store   *state.Store
+	rt      *sandbox.LocalRuntime
+	script  sandbox.Work
 }
 
 func newCmdTestSetup(t *testing.T) *cmdTestSetup {
 	t.Helper()
-	var stdout, stderr bytes.Buffer
-	e := cli.NewEnv(&stdout, &stderr)
-	fd := new(testfake.FakeDocker)
-	fs := testfake.NewFakeState()
-	dataDir := t.TempDir()
-	e.SetDataDir(dataDir)
-	e.SetNewManager(func() (*workspace.Manager, error) {
-		return workspace.NewManagerWith(dataDir, fd, fs)
+	s := &cmdTestSetup{
+		stdout:  new(bytes.Buffer),
+		stderr:  new(bytes.Buffer),
+		dataDir: t.TempDir(),
+		script:  exitWith(0, ""),
+	}
+	s.store = state.NewStore(s.dataDir)
+	s.rt = sandbox.NewLocalRuntime(s.work)
+	s.env = cli.NewEnv(s.stdout, s.stderr)
+	s.env.SetDataDir(s.dataDir)
+	s.env.SetNewViewer(func() *run.Viewer {
+		return run.NewViewer(s.dataDir, s.store)
 	})
-	return &cmdTestSetup{
-		env:    e,
-		stdout: &stdout,
-		stderr: &stderr,
-		docker: fd,
-		state:  fs,
+	s.env.SetNewRunner(func() (*run.Runner, error) {
+		return run.NewRunner(s.dataDir, s.store, s.rt), nil
+	})
+	t.Cleanup(s.removeSandboxes)
+	return s
+}
+
+func (s *cmdTestSetup) work(ctx context.Context, spec sandbox.Spec, out io.Writer) int {
+	if spec.Env[blockEnv] != "" {
+		<-ctx.Done()
+		return 137
+	}
+	return s.script(ctx, spec, out)
+}
+
+func (s *cmdTestSetup) removeSandboxes() {
+	records, err := s.store.List()
+	if err != nil {
+		return
+	}
+	for _, rec := range records {
+		if rec.Sandbox != "" {
+			_ = s.rt.Remove(context.Background(), rec.Sandbox)
+		}
 	}
 }
 
-const fakeContainer = "fake-container"
+func exitWith(code int, logs string) sandbox.Work {
+	return func(_ context.Context, _ sandbox.Spec, out io.Writer) int {
+		_, _ = io.WriteString(out, logs)
+		return code
+	}
+}
+
+func (s *cmdTestSetup) save(t *testing.T, rec *run.Record) {
+	t.Helper()
+	assert.ErrVal(t, s.store.Save(rec)).Nil().Fatal()
+}
+
+func (s *cmdTestSetup) seed(t *testing.T, id, status string, created *time.Time) *run.Record {
+	t.Helper()
+	return s.seedNamed(t, id, id+" name", status, created)
+}
+
+func (s *cmdTestSetup) seedNamed(t *testing.T, id, name, status string, created *time.Time) *run.Record {
+	t.Helper()
+	rec := &run.Record{ID: id, Name: name, Status: status, CreatedAt: created}
+	rec.BasePath = testutil.RunDir(t, s.dataDir, id, name)
+	s.save(t, rec)
+	return rec
+}
+
+func (s *cmdTestSetup) seedRunning(t *testing.T, id string, created *time.Time) *run.Record {
+	t.Helper()
+	rec := s.seed(t, id, run.StatusRunning, created)
+	rec.Sandbox = "box-" + id
+	s.save(t, rec)
+	err := s.rt.Start(context.Background(), sandbox.Spec{
+		Name:   rec.Sandbox,
+		LogDir: rec.Dir().Logs(),
+		Env:    map[string]string{blockEnv: "1"},
+	})
+	assert.ErrVal(t, err).Nil().Fatal()
+	return rec
+}
+
+func (s *cmdTestSetup) stored(t *testing.T, id string) *run.Record {
+	t.Helper()
+	rec, err := s.store.Load(id)
+	assert.ErrVal(t, err).Nil().Fatal()
+	return rec
+}
+
+func (s *cmdTestSetup) count(t *testing.T) int {
+	t.Helper()
+	records, err := s.store.List()
+	assert.ErrVal(t, err).Nil().Fatal()
+	return len(records)
+}
+
+func writeExit(t *testing.T, rec *run.Record, code int) {
+	t.Helper()
+	testutil.WriteFile(t, filepath.Join(rec.Dir().Logs(), sandbox.ExitFile), fmt.Sprintf("%d\n", code))
+}
+
+func writeLog(t *testing.T, rec *run.Record, content string) {
+	t.Helper()
+	testutil.WriteFile(t, filepath.Join(rec.Dir().Logs(), sandbox.LogFile), content)
+}
 
 func writeTaskFile(t *testing.T, dir, name string) string {
 	t.Helper()
@@ -77,49 +163,37 @@ func writeBatchTaskFile(t *testing.T, dir, taskName, srcDir string) string {
 	})
 }
 
-func logReader(s string) io.ReadCloser {
-	return io.NopCloser(strings.NewReader(s))
-}
-
-func checkParseFails(t *testing.T, c cli.Command) {
+func checkParseFails(t *testing.T, newCmd func() cli.Command) {
 	t.Helper()
 	t.Run("nil_args", func(t *testing.T) {
 		t.Parallel()
-		assert.ErrVal(t, c.Parse(nil)).As(new(*cmd.ErrArgMissing)).Fatal()
+		assert.ErrVal(t, newCmd().Parse(nil)).As(new(*cmd.ErrArgMissing)).Fatal()
 	})
 	t.Run("empty_args", func(t *testing.T) {
 		t.Parallel()
-		assert.ErrVal(t, c.Parse([]string{})).As(new(*cmd.ErrArgMissing)).Fatal()
+		assert.ErrVal(t, newCmd().Parse([]string{})).As(new(*cmd.ErrArgMissing)).Fatal()
 	})
 	t.Run("bad_flag", func(t *testing.T) {
 		t.Parallel()
-		assert.ErrVal(t, c.Parse([]string{"-badflag"})).Contains("flag provided but not defined").Fatal()
+		assert.ErrVal(t, newCmd().Parse([]string{"-badflag"})).Contains("flag provided but not defined").Fatal()
 	})
-}
-
-func createWorkspace(t *testing.T, dir, id, status string, created *time.Time) *state.Workspace {
-	t.Helper()
-	ws := testfake.CreateWorkspace(t, dir, id, id+" name", status)
-	ws.CreatedAt = created
-	return ws
 }
 
 func createDoneWorkspaceTask(t *testing.T, setup *cmdTestSetup) string {
 	t.Helper()
 	srcDir := t.TempDir()
-	ws := testfake.CreateWorkspace(t, t.TempDir(), "ws-done", "done-task", "completed")
-	setup.state.Data[ws.ID] = ws
+	rec := setup.seedNamed(t, "ws-done", "done-task", run.StatusCompleted, nil)
 
 	taskYAML := fmt.Sprintf(
 		"name: done-task\ncontinue_policy: resume\nsource:\n  local_path: %s\n", srcDir,
 	)
-	testutil.WriteFile(t, filepath.Join(ws.BasePath, "config.yaml"), taskYAML)
+	testutil.WriteFile(t, filepath.Join(rec.BasePath, "config.yaml"), taskYAML)
 
-	sen := sentinel.FromConfig(task.NewFrom(&task.Config{
+	cfg := task.NewFrom(&task.Config{
 		Name:   "done-task",
 		Source: task.Source{LocalPath: srcDir},
-	}, task.NewGlobal()))
-	assert.ErrVal(t, sen.Write(ws.BasePath)).Nil().Fatal()
+	}, task.NewGlobal())
+	assert.ErrVal(t, rec.Dir().MarkDone(cfg)).Nil().Fatal()
 
 	taskFile := filepath.Join(t.TempDir(), "task.yaml")
 	testutil.WriteFile(t, taskFile, taskYAML)

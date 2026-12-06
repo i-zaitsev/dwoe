@@ -12,7 +12,7 @@ import (
 )
 
 func TestGenerate(t *testing.T) {
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		name := Generate()
 		parts := strings.Split(name, "-")
 		assert.Eq(t, len(parts), 3)

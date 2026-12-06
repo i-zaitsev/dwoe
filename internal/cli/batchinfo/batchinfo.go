@@ -12,13 +12,13 @@ import (
 
 	"github.com/i-zaitsev/dwoe/internal/batch"
 	"github.com/i-zaitsev/dwoe/internal/cli"
-	"github.com/i-zaitsev/dwoe/internal/workspace"
+	"github.com/i-zaitsev/dwoe/internal/run"
 )
 
 // Result holds the outcome of processing a single batch entry.
 type Result struct {
 	Branch  string // branch name
-	N       int    // the number of commits or branches created by a worker
+	N       int    // the number of commits or patches created by a worker
 	Err     error  // error if the worker failed
 	Skipped bool   // true when the workspace could not be resolved
 }
@@ -28,9 +28,9 @@ type Result struct {
 func Collect(
 	e *cli.Env,
 	rec *batch.Record,
-	work func(*workspace.Workspace, batch.Entry) (int, error),
+	work func(*run.Run, batch.Entry) (int, error),
 ) ([]Result, error) {
-	manager, err := e.Manager()
+	runner, err := e.Runner()
 	if err != nil {
 		return nil, err
 	}
@@ -40,7 +40,7 @@ func Collect(
 		wg.Go(func() {
 			var res Result
 			res.Branch = entry.Branch
-			ws, errM := manager.ResolveCompleted(entry.WorkspaceID)
+			ws, errM := runner.ResolveClosed(e.Context(), entry.WorkspaceID)
 			if errM != nil {
 				res.Skipped = true
 				res.Err = errM

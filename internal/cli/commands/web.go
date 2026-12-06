@@ -78,11 +78,6 @@ func (c *cmdWeb) Parse(args []string) error {
 
 // Run starts the web server and blocks until it stops.
 func (c *cmdWeb) Run(e *cli.Env) error {
-	manager, err := e.Manager()
-	if err != nil {
-		return err
-	}
-
 	env := config.NewEnv(config.Config{
 		Addr:     c.host,
 		Port:     c.port,
@@ -92,5 +87,5 @@ func (c *cmdWeb) Run(e *cli.Env) error {
 
 	e.Print("Dashboard: http://%s\n", env.ServerAddr())
 
-	return web.Serve(e.Context(), env, web.NewModels(manager))
+	return web.Serve(e.Context(), env, web.NewModels(e.Viewer()))
 }

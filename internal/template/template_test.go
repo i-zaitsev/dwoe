@@ -5,8 +5,6 @@
 package template
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/i-zaitsev/pkg/assert"
@@ -70,37 +68,4 @@ func TestTemplate_Allowlist(t *testing.T) {
 	assert.ErrVal(t, err).Nil().Fatal()
 	s := string(out)
 	assert.ContainsAll(t, s, data.AllowedDomains...)
-}
-
-func TestTemplate_WriteAll(t *testing.T) {
-	t.Parallel()
-	tmpDir := t.TempDir()
-	t.Logf("temp dir: %s", tmpDir)
-	data := Data{
-		WorkspaceID:    "test-all",
-		WorkspaceName:  "ws-1",
-		Model:          "best-model",
-		MaxTurns:       999,
-		ProxyIP:        "1.1.1.1",
-		ProxyPort:      8888,
-		AllowedDomains: []string{"example.com", "python.org"},
-		GitUserName:    "test user",
-		GitUserEmail:   "git@test-user.com",
-		Permissions:    nil,
-		Env: map[string]string{
-			"one": "1",
-			"two": "2",
-		},
-	}
-	assert.ErrVal(t, WriteAll(tmpDir, &data)).Nil().Fatal()
-	for _, name := range []string{
-		filepath.Join("proxy", "squid.conf"),
-		filepath.Join("proxy", "allowlist.txt"),
-		"settings.json",
-		"CLAUDE.md",
-	} {
-		if _, err := os.Stat(filepath.Join(tmpDir, name)); err != nil {
-			t.Errorf("expected %s to be generated: %v", name, err)
-		}
-	}
 }

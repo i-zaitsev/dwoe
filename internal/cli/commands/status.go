@@ -43,7 +43,7 @@ func (c *cmdStatus) Parse(args []string) error {
 func (c *cmdStatus) Run(e *cli.Env) error {
 	slog.Info("cli: status", "nameOrID", c.nameOrID)
 
-	_, ws, err := resolveWorkspace(c, e, c.nameOrID)
+	_, ws, err := viewRun(c, e, c.nameOrID)
 	if err != nil {
 		return err
 	}

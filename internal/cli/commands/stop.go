@@ -48,7 +48,7 @@ func (c *cmdStop) Parse(args []string) error {
 func (c *cmdStop) Run(e *cli.Env) error {
 	slog.Info("cli: stop", "nameOrID", c.nameOrID, "force", c.force)
 
-	manager, ws, err := resolveWorkspace(c, e, c.nameOrID)
+	runner, ws, err := resolveRun(c, e, c.nameOrID)
 	if err != nil {
 		return err
 	}
@@ -59,7 +59,7 @@ func (c *cmdStop) Run(e *cli.Env) error {
 	}
 
 	e.Print("Stopping workspace: %s\n", ws.Name)
-	if err := manager.Stop(e.Context(), ws.ID, timeout); err != nil {
+	if err := runner.Stop(e.Context(), ws.ID, timeout); err != nil {
 		return err
 	}
 	e.Print("Workspace stopped.\n")

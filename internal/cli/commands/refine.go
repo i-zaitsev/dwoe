@@ -58,18 +58,18 @@ func (c *cmdRefine) Run(e *cli.Env) error {
 		prompt = resolved
 	}
 
-	manager, err := e.Manager()
-	if err != nil {
-		return cmd.ScopedError(c, err)
-	}
-
-	child, err := manager.Refine(c.parentNameOrID, prompt, c.name)
+	runner, err := e.Runner()
 	if err != nil {
 		return cmd.ScopedError(c, err)
 	}
 
 	ctx := e.Context()
-	if err := manager.Start(ctx, child.ID); err != nil {
+	child, err := runner.Refine(ctx, c.parentNameOrID, prompt, c.name)
+	if err != nil {
+		return cmd.ScopedError(c, err)
+	}
+
+	if err := runner.Start(ctx, child.ID); err != nil {
 		return cmd.ScopedError(c, err)
 	}
 
@@ -84,7 +84,7 @@ func (c *cmdRefine) Run(e *cli.Env) error {
 		return nil
 	}
 
-	if err := runAttached(e, manager, child.ID, child.Name); err != nil {
+	if err := runAttached(e, runner, child.ID, child.Name); err != nil {
 		return cmd.ScopedError(c, err)
 	}
 	return nil

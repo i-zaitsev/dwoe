@@ -13,8 +13,8 @@ import (
 
 	"github.com/i-zaitsev/dwoe/internal/cli"
 	"github.com/i-zaitsev/dwoe/internal/cli/commands"
+	runpkg "github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/dwoe/internal/task/provider"
-	"github.com/i-zaitsev/dwoe/internal/workspace"
 )
 
 func main() {
@@ -42,7 +42,7 @@ func run() int {
 		// and does not need to be re-run. This is not a failure:
 		// the sentinel file (.dwoe-done) matched the current config,
 		// so the command exits successfully without starting a new run.
-		if errors.Is(err, workspace.ErrWorkspaceDone) {
+		if errors.Is(err, runpkg.ErrWorkspaceDone) {
 			return 0
 		}
 		env.Error("error: %v\n", err)
