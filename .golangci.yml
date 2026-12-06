@@ -36,6 +36,23 @@ linters-settings:
             desc: the data models know nothing about HTML
           - pkg: text/template
             desc: the data models know nothing about templates
+      docker-only-in-runtime:
+        list-mode: lax
+        files:
+          - "!**/internal/docker/**"
+          - "!**/test/integration/**"
+        deny:
+          - pkg: github.com/moby/moby
+            desc: only internal/docker talks to the Docker API; everything else uses sandbox.Runtime
+      web-reads-only:
+        list-mode: lax
+        files:
+          - "**/web/**"
+        deny:
+          - pkg: github.com/i-zaitsev/dwoe/internal/docker
+            desc: the dashboard reads runs through run.Viewer and never reaches a runtime
+          - pkg: github.com/i-zaitsev/dwoe/internal/sandbox
+            desc: the dashboard reads runs through run.Viewer and never reaches a runtime
 
 issues:
   exclude-dirs:
