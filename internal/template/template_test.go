@@ -5,6 +5,8 @@
 package template
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/i-zaitsev/pkg/assert"
@@ -36,6 +38,50 @@ func TestTemplate_SettingsJSON(t *testing.T) {
 	assert.ContainsAll(t, s, data.Permissions...)
 	assert.Contains(t, s, `"permissions"`)
 	assert.Contains(t, s, `"allow"`)
+}
+
+func TestTemplate_SettingsJSON_isValidJSON(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		permissions []string
+	}{
+		{"none", nil},
+		{"plain", []string{"Bash(git:*)", "Read(./**)"}},
+		{"quotes_and_backslashes", []string{`Bash(git log --format="%H")`, `Read(C:\src\**)`}},
+		{"control_characters", []string{"Bash(printf 'a\tb\n')"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			out, err := SettingsJSON(&Data{Permissions: tt.permissions})
+			assert.ErrVal(t, err).Nil().Fatal()
+
+			var got struct {
+				Permissions struct {
+					Allow []string `json:"allow"`
+				} `json:"permissions"`
+			}
+			assert.ErrVal(t, json.Unmarshal(out, &got)).Nil().Fatal()
+			assert.Len(t, got.Permissions.Allow, len(tt.permissions))
+			for i, want := range tt.permissions {
+				assert.Eq(t, got.Permissions.Allow[i], want)
+			}
+		})
+	}
+}
+
+func TestTemplate_SquidConf_tunnelsOnlyToTLSPorts(t *testing.T) {
+	t.Parallel()
+	out, err := SquidConf(&Data{ProxyPort: 3128})
+	assert.ErrVal(t, err).Nil().Fatal()
+	s := string(out)
+
+	deny := strings.Index(s, "http_access deny CONNECT !SSL_ports")
+	allow := strings.Index(s, "http_access allow")
+	assert.True(t, deny >= 0)
+	assert.True(t, deny < allow)
 }
 
 func TestTemplate_GuidelinesMD(t *testing.T) {

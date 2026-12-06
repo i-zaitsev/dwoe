@@ -8,6 +8,7 @@ package template
 import (
 	"bytes"
 	"embed"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"text/template"
@@ -19,7 +20,9 @@ var templateFS embed.FS
 var (
 	squidConfTmpl    = template.Must(template.ParseFS(templateFS, "templates/squid.conf.tmpl"))
 	allowlistTmpl    = template.Must(template.ParseFS(templateFS, "templates/allowlist.txt.tmpl"))
-	settingsJSONTmpl = template.Must(template.ParseFS(templateFS, "templates/settings.json.tmpl"))
+	settingsJSONTmpl = template.Must(template.New("settings.json.tmpl").
+				Funcs(template.FuncMap{"json": jsonValue}).
+				ParseFS(templateFS, "templates/settings.json.tmpl"))
 	guidelinesMDTmpl = template.Must(template.ParseFS(templateFS, "templates/CLAUDE.md.tmpl"))
 )
 
@@ -48,6 +51,12 @@ func SettingsJSON(data *Data) ([]byte, error) {
 // GuidelinesMD renders the CLAUDE.md guidelines file.
 func GuidelinesMD(data *Data) ([]byte, error) {
 	return render(guidelinesMDTmpl, data)
+}
+
+// jsonValue returns v encoded as JSON, for use inside a JSON template.
+func jsonValue(v any) (string, error) {
+	data, err := json.Marshal(v)
+	return string(data), err
 }
 
 func render(tmpl *template.Template, data *Data) ([]byte, error) {
