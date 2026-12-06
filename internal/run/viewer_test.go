@@ -6,6 +6,7 @@ package run_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -93,6 +94,39 @@ func TestViewer_GetByName(t *testing.T) {
 	})
 }
 
+func TestViewer_GetByName_sameName_prefersRunningThenNewest(t *testing.T) {
+	t.Parallel()
+
+	older := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	newer := older.Add(time.Hour)
+	tests := []struct {
+		name        string
+		olderStatus string
+		newerStatus string
+		wantID      string
+	}{
+		{"none_running_newest_wins", run.StatusCompleted, run.StatusFailed, "newer"},
+		{"older_running_wins", run.StatusRunning, run.StatusCompleted, "older"},
+		{"both_running_newest_wins", run.StatusRunning, run.StatusRunning, "newer"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.seed(t, "older", tt.olderStatus, named("job"), createdAt(older))
+			f.seed(t, "newer", tt.newerStatus, named("job"), createdAt(newer))
+			for i := range 8 {
+				f.seed(t, fmt.Sprintf("other-%d", i), run.StatusCompleted)
+			}
+
+			r, err := f.viewer.GetByName("job")
+
+			assert.ErrVal(t, err).Nil().Fatal()
+			assert.Eq(t, r.ID, tt.wantID)
+		})
+	}
+}
+
 func TestViewer_Resolve(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -126,6 +160,18 @@ func TestViewer_Resolve(t *testing.T) {
 		_, err := f.viewer.Resolve("zzz")
 		assert.ErrVal(t, err).As(new(*run.NotFoundError)).Fatal()
 	})
+}
+
+func TestViewer_Resolve_emptyReference_matchesNothing(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.seed(t, "only-id", run.StatusCompleted, named("only"))
+
+	_, err := f.viewer.Resolve("")
+	assert.ErrVal(t, err).As(new(*run.NotFoundError)).Fatal()
+
+	_, err = f.viewer.ResolvePrefix("")
+	assert.ErrVal(t, err).As(new(*run.NotFoundError)).Fatal()
 }
 
 func TestViewer_List_newestFirst(t *testing.T) {

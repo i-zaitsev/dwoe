@@ -24,6 +24,9 @@ type NotFoundError struct {
 
 // Error returns a message like "abc123: not found".
 func (e *NotFoundError) Error() string {
+	if e.ID == "" {
+		return "empty name or ID: not found"
+	}
 	return e.ID + ": not found"
 }
 

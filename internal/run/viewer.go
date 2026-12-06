@@ -44,18 +44,38 @@ func (v *Viewer) Get(id string) (*Run, error) {
 	return &Run{Record: observed(rec), Task: cfg}, nil
 }
 
-// GetByName returns the run with the given name, or a [NotFoundError].
+// GetByName returns the run with the given name, or a [NotFoundError]. Of
+// several runs with that name, a running one wins, and then the newest.
 func (v *Viewer) GetByName(name string) (*Run, error) {
 	records, err := v.store.List()
 	if err != nil {
 		return nil, fmt.Errorf("state: %w", err)
 	}
+	var best *Record
 	for _, rec := range records {
-		if rec.Name == name {
-			return v.Get(rec.ID)
+		if rec.Name == name && (best == nil || preferred(rec, best)) {
+			best = rec
 		}
 	}
-	return nil, &NotFoundError{ID: name}
+	if best == nil {
+		return nil, &NotFoundError{ID: name}
+	}
+	return v.Get(best.ID)
+}
+
+// preferred reports whether a is a better match for a name than b: a running
+// run before a closed one, then the newer one, then the smaller ID.
+func preferred(a, b *Record) bool {
+	if aRuns, bRuns := a.Status == StatusRunning, b.Status == StatusRunning; aRuns != bRuns {
+		return aRuns
+	}
+	switch {
+	case a.CreatedAt != nil && b.CreatedAt != nil && !a.CreatedAt.Equal(*b.CreatedAt):
+		return a.CreatedAt.After(*b.CreatedAt)
+	case (a.CreatedAt == nil) != (b.CreatedAt == nil):
+		return a.CreatedAt != nil
+	}
+	return a.ID < b.ID
 }
 
 // Resolve returns the run whose ID, name or unique ID prefix is nameOrID.
@@ -70,8 +90,11 @@ func (v *Viewer) Resolve(nameOrID string) (*Run, error) {
 }
 
 // ResolvePrefix returns the run whose ID starts with prefix. It fails with an
-// [AmbiguousMatchError] when several do.
+// [AmbiguousMatchError] when several do. An empty prefix matches no run.
 func (v *Viewer) ResolvePrefix(prefix string) (*Run, error) {
+	if prefix == "" {
+		return nil, &NotFoundError{ID: prefix}
+	}
 	records, err := v.store.List()
 	if err != nil {
 		return nil, fmt.Errorf("state: %w", err)
