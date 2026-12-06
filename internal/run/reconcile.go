@@ -19,7 +19,8 @@ import (
 // Settle records the outcome of the run id if it has finished without being
 // recorded: from the exit code in the run directory or, failing that, from the
 // sandbox. A run whose sandbox is gone is marked failed. A run that is still
-// running, or whose sandbox cannot be asked, is left alone.
+// running, or whose sandbox cannot be asked, is left alone, and so is a run
+// that was closed or started again in the meantime.
 func (r *Runner) Settle(ctx context.Context, id string) error {
 	rec, err := r.store.Load(id)
 	if err != nil {
@@ -44,15 +45,19 @@ func (r *Runner) Settle(ctx context.Context, id string) error {
 		if exit != nil {
 			at = exit.At
 		}
-		if err = r.finish(id, code, at); err != nil {
-			return fmt.Errorf("settle: %w", err)
+		finished, errFinish := r.finish(rec, code, at)
+		if errFinish != nil {
+			return fmt.Errorf("settle: %w", errFinish)
+		}
+		if !finished {
+			return nil
 		}
 		return r.Cleanup(ctx, id)
 	case actLose:
 		slog.Warn("run: settle lost", "id", id)
-		return r.store.Update(id, func(rec *Record) error {
-			if rec.Lose(now) {
-				rec.Sandbox = ""
+		return r.store.Update(id, func(cur *Record) error {
+			if sameStart(cur, rec) && cur.Lose(now) {
+				cur.Sandbox = ""
 			}
 			return nil
 		})

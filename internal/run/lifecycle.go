@@ -55,26 +55,22 @@ func (r *Runner) Start(ctx context.Context, id string) error {
 	return nil
 }
 
-// Stop stops the sandbox of the run id and marks the run stopped. A run that
-// is not running is left as it is, and a run that has already written its exit
-// code is settled instead.
+// Stop marks the run id stopped and stops its sandbox. The run is marked
+// first, so that the exit of the stopped sandbox is not recorded as a failure.
+// A run that has already written its exit code is settled instead. A stopped
+// run is stopped again, in case an earlier stop of its sandbox failed. Other
+// runs are left as they are.
 func (r *Runner) Stop(ctx context.Context, id string, timeout time.Duration) error {
 	slog.Info("run: stop", "id", id)
 	rec, err := r.store.Load(id)
 	if err != nil {
 		return fmt.Errorf("stop: %w", err)
 	}
-	if rec.Status != StatusRunning {
+	if rec.Status != StatusRunning && rec.Status != StatusStopped {
 		return nil
 	}
-	if rec.Dir().Exit() != nil {
+	if rec.Status == StatusRunning && rec.Dir().Exit() != nil {
 		return r.Settle(ctx, id)
-	}
-	if rec.Sandbox != "" {
-		errStop := r.rt.Stop(ctx, rec.Sandbox, timeout)
-		if errStop != nil && !errors.Is(errStop, sandbox.ErrNotFound) {
-			return fmt.Errorf("stop: %w", errStop)
-		}
 	}
 
 	now := time.Now()
@@ -84,6 +80,13 @@ func (r *Runner) Stop(ctx context.Context, id string, timeout time.Duration) err
 	})
 	if errUpdate != nil {
 		return fmt.Errorf("stop: save state: %w", errUpdate)
+	}
+	if rec.Sandbox == "" {
+		return nil
+	}
+	errStop := r.rt.Stop(ctx, rec.Sandbox, timeout)
+	if errStop != nil && !errors.Is(errStop, sandbox.ErrNotFound) {
+		return fmt.Errorf("stop: %w", errStop)
 	}
 	return nil
 }
@@ -110,28 +113,30 @@ func (r *Runner) Wait(ctx context.Context, id string) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("wait: %w", err)
 	}
-	if errFinish := r.finish(id, code, time.Now()); errFinish != nil {
+	if _, errFinish := r.finish(rec, code, time.Now()); errFinish != nil {
 		slog.Error("run: save finished state", "id", id, "err", errFinish)
 	}
 	return code, nil
 }
 
 // Cleanup removes the sandbox of the run id and keeps the record and the run
-// directory.
+// directory. A run that is recorded as running keeps its sandbox.
 func (r *Runner) Cleanup(ctx context.Context, id string) error {
 	slog.Info("run: cleanup", "id", id)
 	rec, err := r.store.Load(id)
 	if err != nil {
 		return fmt.Errorf("cleanup: %w", err)
 	}
-	if rec.Sandbox == "" {
+	if rec.Sandbox == "" || rec.Status == StatusRunning {
 		return nil
 	}
 	if err = r.rt.Remove(ctx, rec.Sandbox); err != nil {
 		return fmt.Errorf("cleanup: %w", err)
 	}
-	errUpdate := r.store.Update(id, func(rec *Record) error {
-		rec.Sandbox = ""
+	errUpdate := r.store.Update(id, func(cur *Record) error {
+		if cur.Status != StatusRunning {
+			cur.Sandbox = ""
+		}
 		return nil
 	})
 	if errUpdate != nil {

@@ -40,22 +40,39 @@ func (r *Runner) load(id string) (*Run, error) {
 	return &Run{Record: rec, Task: cfg}, nil
 }
 
-// finish records the exit code of the run id and, for a zero code, marks the
-// run directory as done. It does nothing if the run is no longer running.
-func (r *Runner) finish(id string, code int, at time.Time) error {
-	var done rundir.Dir
-	err := r.store.Update(id, func(rec *Record) error {
-		if rec.Finish(code, at) && code == 0 {
+// finish records the exit code of the execution that seen describes and, for a
+// zero code, marks the run directory as done. It reports whether the record
+// changed, which it does not if the run was closed or started again since seen
+// was loaded.
+func (r *Runner) finish(seen *Record, code int, at time.Time) (bool, error) {
+	var (
+		changed bool
+		done    rundir.Dir
+	)
+	err := r.store.Update(seen.ID, func(rec *Record) error {
+		if !sameStart(rec, seen) {
+			return nil
+		}
+		changed = rec.Finish(code, at)
+		if changed && code == 0 {
 			done = rec.Dir()
 		}
 		return nil
 	})
 	if err != nil || done == "" {
-		return err
+		return changed, err
 	}
 	cfg, err := done.LoadTask()
 	if err != nil {
-		return err
+		return changed, err
 	}
-	return done.MarkDone(cfg)
+	return changed, done.MarkDone(cfg)
+}
+
+// sameStart reports whether a and b record the same execution of a run.
+func sameStart(a, b *Record) bool {
+	if a.StartedAt == nil || b.StartedAt == nil {
+		return a.StartedAt == b.StartedAt
+	}
+	return a.StartedAt.Equal(*b.StartedAt)
 }

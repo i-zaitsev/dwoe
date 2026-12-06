@@ -27,7 +27,12 @@ type faultyRuntime struct {
 	sandbox.Runtime
 	startErr  error
 	statusErr error
+	stopErr   error
 	removeErr error
+	// afterStatus and afterStop run once the wrapped call has returned, in
+	// place of another process that acts in that moment.
+	afterStatus func()
+	afterStop   func()
 }
 
 func (b *faultyRuntime) Start(ctx context.Context, spec sandbox.Spec) error {
@@ -41,7 +46,24 @@ func (b *faultyRuntime) Status(ctx context.Context, name string) (sandbox.Status
 	if b.statusErr != nil {
 		return sandbox.Status{}, b.statusErr
 	}
-	return b.Runtime.Status(ctx, name)
+	st, err := b.Runtime.Status(ctx, name)
+	if hook := b.afterStatus; hook != nil {
+		b.afterStatus = nil
+		hook()
+	}
+	return st, err
+}
+
+func (b *faultyRuntime) Stop(ctx context.Context, name string, timeout time.Duration) error {
+	if b.stopErr != nil {
+		return b.stopErr
+	}
+	err := b.Runtime.Stop(ctx, name, timeout)
+	if hook := b.afterStop; hook != nil {
+		b.afterStop = nil
+		hook()
+	}
+	return err
 }
 
 func (b *faultyRuntime) Remove(ctx context.Context, name string) error {

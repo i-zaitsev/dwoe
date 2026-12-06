@@ -296,6 +296,63 @@ func TestRunner_Stop_sandboxGone_marksStopped(t *testing.T) {
 	assert.Eq(t, f.stored(t, "ws-1").Status, run.StatusStopped)
 }
 
+func TestRunner_Stop_settledMeanwhile_staysStopped(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	r := f.started(t, "job")
+	f.rt.afterStop = func() {
+		assert.ErrVal(t, f.runner.Settle(ctx, r.ID)).Nil().Fatal()
+	}
+
+	err := f.runner.Stop(ctx, r.ID, time.Second)
+
+	assert.ErrVal(t, err).Nil().Fatal()
+	rec := f.stored(t, r.ID)
+	assert.Eq(t, rec.Status, run.StatusStopped)
+	assert.Eq(t, rec.ExitStatus(), "stopped by user")
+}
+
+func TestRunner_Stop_sandboxFails_canBeRepeated(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	r := f.started(t, "job")
+	box := f.stored(t, r.ID).Sandbox
+	f.rt.stopErr = errBoom
+
+	err := f.runner.Stop(ctx, r.ID, time.Second)
+
+	assert.ErrVal(t, err).Is(errBoom).Fatal()
+	st, errStatus := f.boxStatus(t, box)
+	assert.ErrVal(t, errStatus).Nil().Fatal()
+	assert.True(t, st.Running)
+
+	f.rt.stopErr = nil
+	err = f.runner.Stop(ctx, r.ID, time.Second)
+
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Eq(t, f.stored(t, r.ID).Status, run.StatusStopped)
+	st, errStatus = f.boxStatus(t, box)
+	assert.ErrVal(t, errStatus).Nil().Fatal()
+	assert.False(t, st.Running)
+}
+
+func TestRunner_Cleanup_runningRun_keepsSandbox(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	r := f.started(t, "job")
+	box := f.stored(t, r.ID).Sandbox
+
+	err := f.runner.Cleanup(context.Background(), r.ID)
+
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Eq(t, f.stored(t, r.ID).Sandbox, box)
+	st, err := f.boxStatus(t, box)
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.True(t, st.Running)
+}
+
 func TestRunner_Cleanup(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -398,6 +455,31 @@ func TestRunner_Settle_finished(t *testing.T) {
 			assert.Eq(t, r.Dir().Done(r.Task), tt.wantDone)
 		})
 	}
+}
+
+func TestRunner_Settle_restartedMeanwhile_leavesNewExecution(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	r := f.started(t, "job")
+	box := f.stored(t, r.ID).Sandbox
+	f.exit(t, r, 3)
+	assert.ErrVal(t, os.Remove(filepath.Join(r.Dir().Logs(), sandbox.ExitFile))).Nil().Fatal()
+	f.rt.afterStatus = func() {
+		assert.ErrVal(t, f.runner.Stop(ctx, r.ID, time.Second)).Nil().Fatal()
+		assert.ErrVal(t, f.runner.Start(ctx, r.ID)).Nil().Fatal()
+	}
+
+	err := f.runner.Settle(ctx, r.ID)
+
+	assert.ErrVal(t, err).Nil().Fatal()
+	rec := f.stored(t, r.ID)
+	assert.Eq(t, rec.Status, run.StatusRunning)
+	assert.Nil(t, rec.ExitCode)
+	assert.Eq(t, rec.Sandbox, box)
+	st, err := f.boxStatus(t, box)
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.True(t, st.Running)
 }
 
 func TestRunner_Settle_lost_marksFailed(t *testing.T) {
