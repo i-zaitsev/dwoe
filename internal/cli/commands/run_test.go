@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/i-zaitsev/dwoe/internal/config"
+	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/testfake"
 	"github.com/i-zaitsev/dwoe/internal/testutil"
 	"github.com/i-zaitsev/dwoe/internal/workspace"
@@ -131,9 +131,9 @@ func TestRunCmd_Run_SourceDirOverride(t *testing.T) {
 	ts.env.SetSourceDir(t.TempDir())
 
 	dir := t.TempDir()
-	taskFile := testutil.WriteTaskFile(t, filepath.Join(dir, "task.yaml"), &config.Task{
+	taskFile := testutil.WriteTaskFile(t, filepath.Join(dir, "task.yaml"), &task.Config{
 		Name:   "no-source",
-		Source: config.Source{PromptFile: filepath.Join(dir, "prompt.md")},
+		Source: task.Source{PromptFile: filepath.Join(dir, "prompt.md")},
 	})
 	testutil.WriteFile(t, filepath.Join(dir, "prompt.md"), "do the thing")
 
@@ -150,9 +150,9 @@ func TestRunCmd_Run_PromptFileOutsideTaskDir(t *testing.T) {
 	dir := t.TempDir()
 	srcDir := t.TempDir()
 	testutil.WriteFile(t, filepath.Join(dir, "outside.md"), "external prompt body")
-	taskFile := testutil.WriteTaskFile(t, filepath.Join(dir, "tasks", "foo.yaml"), &config.Task{
+	taskFile := testutil.WriteTaskFile(t, filepath.Join(dir, "tasks", "foo.yaml"), &task.Config{
 		Name: "outside-prompt",
-		Source: config.Source{
+		Source: task.Source{
 			LocalPath:  srcDir,
 			PromptFile: "../outside.md",
 		},

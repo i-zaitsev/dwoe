@@ -14,11 +14,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/i-zaitsev/dwoe/internal/config"
-	"github.com/i-zaitsev/dwoe/internal/config/provider"
 	"github.com/i-zaitsev/dwoe/internal/docker"
 	"github.com/i-zaitsev/dwoe/internal/log"
 	"github.com/i-zaitsev/dwoe/internal/state"
+	"github.com/i-zaitsev/dwoe/internal/task"
+	"github.com/i-zaitsev/dwoe/internal/task/provider"
 	"github.com/i-zaitsev/dwoe/internal/testutil"
 	"github.com/i-zaitsev/dwoe/internal/workspace"
 	"github.com/i-zaitsev/pkg/assert"
@@ -110,7 +110,7 @@ func TestManager_InvalidConfig(t *testing.T) {
 	store := state.NewStore(dataDir)
 	manager, err := workspace.NewManagerWith(dataDir, testClient, store)
 	assert.ErrVal(t, err).Nil().Fatal()
-	_, err = manager.Create(&config.Task{})
+	_, err = manager.Create(&task.Config{})
 	assert.ErrVal(t, err).NotNil().Fatal()
 }
 
@@ -135,15 +135,15 @@ func TestManager_DestroyCleanup(t *testing.T) {
 	assert.ErrVal(t, err).NotNil().Fatal()
 }
 
-func testConfig(t *testing.T) *config.Task {
+func testConfig(t *testing.T) *task.Config {
 	t.Helper()
-	return config.NewTaskFrom(&config.Task{
+	return task.NewFrom(&task.Config{
 		Name:        "integration-test-task",
 		Description: "Integration test task",
-		Source: config.Source{
+		Source: task.Source{
 			LocalPath: t.TempDir(),
 		},
-		Agent: &config.Agent{
+		Agent: &task.Agent{
 			Provider: provider.Provider{Model: "claude-sonnet-4-6"},
 			Image:    basicImage,
 			MaxTurns: 999,
@@ -153,12 +153,12 @@ func testConfig(t *testing.T) *config.Task {
 				"Read(SPEC.md)",
 			},
 		},
-		Git: &config.GitUser{
+		Git: &task.GitUser{
 			Name:  "Test User",
 			Email: "test@test.com",
 		},
-		Network: config.Network{
-			Proxy: config.Proxy{
+		Network: task.Network{
+			Proxy: task.Proxy{
 				Port: 8080,
 				AllowList: []string{
 					"example.com",
@@ -167,9 +167,9 @@ func testConfig(t *testing.T) *config.Task {
 			},
 			Name: fmt.Sprintf("inttest-%s", t.Name()),
 		},
-		Resources: &config.Resources{
+		Resources: &task.Resources{
 			CPU:    "4",
 			Memory: "8Gi",
 		},
-	}, config.NewGlobal())
+	}, task.NewGlobal())
 }

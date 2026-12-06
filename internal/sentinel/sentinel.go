@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/i-zaitsev/dwoe/internal/config"
+	"github.com/i-zaitsev/dwoe/internal/task"
 	"gopkg.in/yaml.v3"
 )
 
@@ -21,7 +21,7 @@ type Sentinel struct {
 	hash string
 }
 
-func FromConfig(cfg *config.Task) Sentinel {
+func FromConfig(cfg *task.Config) Sentinel {
 	hash, _ := taskConfigHash(cfg)
 	return Sentinel{hash: hash}
 }
@@ -34,7 +34,7 @@ func FromDir(baseDir string) Sentinel {
 	return Sentinel{hash: strings.TrimSpace(string(data))}
 }
 
-func (s *Sentinel) Match(cfg *config.Task) bool {
+func (s *Sentinel) Match(cfg *task.Config) bool {
 	if s.hash == "" {
 		return false
 	}
@@ -57,7 +57,7 @@ func sentinelPath(basePath string) string {
 	return filepath.Join(basePath, sentinelFile)
 }
 
-func taskConfigHash(cfg *config.Task) (string, error) {
+func taskConfigHash(cfg *task.Config) (string, error) {
 	cp := *cfg
 
 	// The difference in hash does not come from the differences
@@ -65,7 +65,7 @@ func taskConfigHash(cfg *config.Task) (string, error) {
 	// affected by the changes done to other parts of it, like
 	// new prompt or agent configuration.
 	cp.Name = ""
-	cp.ContinuePolicy = config.ContinuePolicyDefault
+	cp.ContinuePolicy = task.ContinuePolicyDefault
 
 	data, err := yaml.Marshal(&cp)
 	if err != nil {

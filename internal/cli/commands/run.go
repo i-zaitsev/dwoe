@@ -8,7 +8,7 @@ import (
 	"log/slog"
 
 	"github.com/i-zaitsev/dwoe/internal/cli"
-	"github.com/i-zaitsev/dwoe/internal/config"
+	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/workspace"
 	"github.com/i-zaitsev/pkg/cmd"
 )
@@ -61,13 +61,13 @@ func (c *cmdRun) Run(e *cli.Env) error {
 	ctx := e.Context()
 
 	slog.Debug("run: loading config", "path", c.taskPath)
-	global, err := config.LoadGlobalConfig(e.DataDir())
+	global, err := task.LoadGlobal(e.DataDir())
 	if err != nil {
 		return cmd.Errorf(c, "load global config: %w", err)
 	}
-	taskCfg, err := config.LoadTaskConfig(c.taskPath, global,
-		config.WithFallbackSourceDir(e.SourceDir()),
-		config.WithModel(e.Model()),
+	taskCfg, err := task.Load(c.taskPath, global,
+		task.WithFallbackSourceDir(e.SourceDir()),
+		task.WithModel(e.Model()),
 	)
 	if err != nil {
 		return cmd.Errorf(c, "load config: %w", err)

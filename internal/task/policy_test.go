@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package config
+package task
 
 import (
 	"testing"
@@ -27,14 +27,14 @@ func TestContinuePolicy_UnmarshalYAML(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.yaml, func(t *testing.T) {
 			t.Parallel()
-			var task Task
-			err := yaml.Unmarshal([]byte(tt.yaml), &task)
+			var cfg Config
+			err := yaml.Unmarshal([]byte(tt.yaml), &cfg)
 			if tt.wantErr {
 				assert.ErrVal(t, err).NotNil().Fatal()
 				return
 			}
 			assert.ErrVal(t, err).Nil().Fatal()
-			assert.Eq(t, task.ContinuePolicy, tt.want)
+			assert.Eq(t, cfg.ContinuePolicy, tt.want)
 		})
 	}
 }
@@ -51,8 +51,8 @@ func TestContinuePolicy_MarshalYAML(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.want, func(t *testing.T) {
 			t.Parallel()
-			task := Task{ContinuePolicy: tt.policy}
-			data, err := yaml.Marshal(&task)
+			cfg := Config{ContinuePolicy: tt.policy}
+			data, err := yaml.Marshal(&cfg)
 			assert.ErrVal(t, err).Nil().Fatal()
 			assert.Contains(t, string(data), tt.want)
 		})
@@ -61,8 +61,8 @@ func TestContinuePolicy_MarshalYAML(t *testing.T) {
 
 func TestContinuePolicy_MarshalYAML_DefaultOmitted(t *testing.T) {
 	t.Parallel()
-	task := Task{ContinuePolicy: ContinuePolicyDefault}
-	data, err := yaml.Marshal(&task)
+	cfg := Config{ContinuePolicy: ContinuePolicyDefault}
+	data, err := yaml.Marshal(&cfg)
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.ContainsNone(t, string(data), "continue_policy")
 }
@@ -74,11 +74,11 @@ func TestContinuePolicy_RoundTrip(t *testing.T) {
 		ContinuePolicyRestart,
 		ContinuePolicyResume,
 	} {
-		task := Task{ContinuePolicy: policy, Source: Source{LocalPath: "/tmp"}}
-		data, err := yaml.Marshal(&task)
+		cfg := Config{ContinuePolicy: policy, Source: Source{LocalPath: "/tmp"}}
+		data, err := yaml.Marshal(&cfg)
 		assert.ErrVal(t, err).Nil().Fatal()
 
-		var got Task
+		var got Config
 		assert.ErrVal(t, yaml.Unmarshal(data, &got)).Nil().Fatal()
 		assert.Eq(t, got.ContinuePolicy, policy)
 	}

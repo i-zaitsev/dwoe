@@ -13,7 +13,7 @@ import (
 
 	"github.com/i-zaitsev/dwoe/internal/cli"
 	"github.com/i-zaitsev/dwoe/internal/cli/commands"
-	"github.com/i-zaitsev/dwoe/internal/config/provider"
+	"github.com/i-zaitsev/dwoe/internal/task/provider"
 	"github.com/i-zaitsev/dwoe/internal/workspace"
 )
 

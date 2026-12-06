@@ -16,8 +16,8 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/i-zaitsev/dwoe/internal/config"
 	logpkg "github.com/i-zaitsev/dwoe/internal/log"
+	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/version"
 	"github.com/i-zaitsev/dwoe/internal/workspace"
 	"github.com/i-zaitsev/pkg/cmd"
@@ -88,11 +88,11 @@ func Run(env *Env, args []string) error {
 	env.model = global.model
 	env.taskName = global.taskName
 
-	configPath, errInit := config.InitConfig(env.dataDir)
+	configPath, errInit := task.InitGlobal(env.dataDir)
 
 	if opts.Level == slog.LevelDebug {
 		switch {
-		case errors.Is(errInit, config.ErrConfigExists):
+		case errors.Is(errInit, task.ErrConfigExists):
 			env.Print("Reading global config: %s\n", configPath)
 		case errInit != nil:
 			slog.Warn("cli: init config", "err", errInit)

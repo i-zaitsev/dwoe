@@ -17,7 +17,7 @@ import (
 
 	"github.com/i-zaitsev/dwoe/internal/batch"
 	"github.com/i-zaitsev/dwoe/internal/cli"
-	"github.com/i-zaitsev/dwoe/internal/config"
+	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/workspace"
 	"github.com/i-zaitsev/pkg/cmd"
 )
@@ -33,7 +33,7 @@ import (
 // The ensureRepo function checks if the local repo configured in the task is ready for work.
 type cmdBatch struct {
 	dir        string
-	loadConfig func(taskPath, dataDir string) (*config.Task, error)
+	loadConfig func(taskPath, dataDir string) (*task.Config, error)
 	ensureRepo func(repoPath, userName, userEmail string) error
 }
 
@@ -122,7 +122,7 @@ func (c *cmdBatch) Run(e *cli.Env) error {
 func (c *cmdBatch) resolveBatchRepo(taskFiles []string, dataDir, sourceDir string) (string, error) {
 	var (
 		repoPath string
-		gitUser  config.GitUser
+		gitUser  task.GitUser
 	)
 	for _, taskFile := range taskFiles {
 		cfg, err := c.loadConfig(taskFile, dataDir)

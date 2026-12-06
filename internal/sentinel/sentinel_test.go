@@ -3,19 +3,19 @@ package sentinel
 import (
 	"testing"
 
-	"github.com/i-zaitsev/dwoe/internal/config"
-	"github.com/i-zaitsev/dwoe/internal/config/provider"
+	"github.com/i-zaitsev/dwoe/internal/task"
+	"github.com/i-zaitsev/dwoe/internal/task/provider"
 	"github.com/i-zaitsev/dwoe/internal/testutil"
 	"github.com/i-zaitsev/pkg/assert"
 )
 
 func TestSentinel_FromConfig(t *testing.T) {
 	t.Parallel()
-	cfg := config.Task{
+	cfg := task.Config{
 		Name:           "test-task",
 		Description:    "a test task",
-		Source:         config.Source{LocalPath: "/source"},
-		ContinuePolicy: config.ContinuePolicyResume,
+		Source:         task.Source{LocalPath: "/source"},
+		ContinuePolicy: task.ContinuePolicyResume,
 	}
 
 	sen := FromConfig(&cfg)
@@ -41,10 +41,10 @@ func TestSentinel_SameHash(t *testing.T) {
 	// the configs are considered to be the same if the only changes
 	// are name and/or continuation policy, as it means that there
 	// are no changes to agentic configuration or task prompt
-	configs := []config.Task{
-		{Name: "task-1", ContinuePolicy: config.ContinuePolicyDefault},
-		{Name: "task-2", ContinuePolicy: config.ContinuePolicyResume},
-		{Name: "task-3", ContinuePolicy: config.ContinuePolicyResume},
+	configs := []task.Config{
+		{Name: "task-1", ContinuePolicy: task.ContinuePolicyDefault},
+		{Name: "task-2", ContinuePolicy: task.ContinuePolicyResume},
+		{Name: "task-3", ContinuePolicy: task.ContinuePolicyResume},
 	}
 
 	var hash string
@@ -61,21 +61,21 @@ func TestSentinel_SameHash(t *testing.T) {
 func TestSentinel_DifferentHash(t *testing.T) {
 	t.Parallel()
 
-	configs := []config.Task{
+	configs := []task.Config{
 		{
 			Name:           "task-1",
-			ContinuePolicy: config.ContinuePolicyDefault,
+			ContinuePolicy: task.ContinuePolicyDefault,
 		},
 		{
 			Name:           "task-1",
-			ContinuePolicy: config.ContinuePolicyResume,
-			Agent:          &config.Agent{Provider: provider.Provider{Model: "model-1"}},
+			ContinuePolicy: task.ContinuePolicyResume,
+			Agent:          &task.Agent{Provider: provider.Provider{Model: "model-1"}},
 		},
 		{
 			Name:           "task-1",
-			ContinuePolicy: config.ContinuePolicyResume,
-			Agent:          &config.Agent{Provider: provider.Provider{Model: "model-2"}},
-			Source:         config.Source{PromptFile: "prompt.md"},
+			ContinuePolicy: task.ContinuePolicyResume,
+			Agent:          &task.Agent{Provider: provider.Provider{Model: "model-2"}},
+			Source:         task.Source{PromptFile: "prompt.md"},
 			Description:    "a different task",
 		},
 	}
@@ -93,17 +93,17 @@ func TestSentinel_DifferentHash(t *testing.T) {
 
 func TestSentinel_Equal(t *testing.T) {
 	t.Parallel()
-	cfg1 := config.Task{
+	cfg1 := task.Config{
 		Name:           "task-1",
 		Description:    "a test task",
-		Source:         config.Source{LocalPath: "/source"},
-		ContinuePolicy: config.ContinuePolicyResume,
+		Source:         task.Source{LocalPath: "/source"},
+		ContinuePolicy: task.ContinuePolicyResume,
 	}
-	cfg2 := config.Task{
+	cfg2 := task.Config{
 		Name:           "task-2",
 		Description:    "a different test task",
-		Source:         config.Source{LocalPath: "/source"},
-		ContinuePolicy: config.ContinuePolicyDefault,
+		Source:         task.Source{LocalPath: "/source"},
+		ContinuePolicy: task.ContinuePolicyDefault,
 	}
 
 	sen1 := FromConfig(&cfg1)
@@ -116,28 +116,28 @@ func TestSentinel_Equal(t *testing.T) {
 
 func TestSentinel_Match(t *testing.T) {
 	t.Parallel()
-	cfg := config.Task{
+	cfg := task.Config{
 		Name:           "task-1",
 		Description:    "a test task",
-		Source:         config.Source{LocalPath: "/source"},
-		ContinuePolicy: config.ContinuePolicyResume,
+		Source:         task.Source{LocalPath: "/source"},
+		ContinuePolicy: task.ContinuePolicyResume,
 	}
 	sen := FromConfig(&cfg)
 
 	assert.True(t, sen.Match(&cfg))
 
-	cfg.Agent = &config.Agent{Provider: provider.Provider{Model: "different-model"}}
+	cfg.Agent = &task.Agent{Provider: provider.Provider{Model: "different-model"}}
 	assert.True(t, !sen.Match(&cfg))
 }
 
 func TestSentinel_Write(t *testing.T) {
 	t.Parallel()
 	baseDir := t.TempDir()
-	cfg := config.Task{
+	cfg := task.Config{
 		Name:           "task-1",
 		Description:    "a test task",
-		Source:         config.Source{LocalPath: "/source"},
-		ContinuePolicy: config.ContinuePolicyResume,
+		Source:         task.Source{LocalPath: "/source"},
+		ContinuePolicy: task.ContinuePolicyResume,
 	}
 	sen := FromConfig(&cfg)
 

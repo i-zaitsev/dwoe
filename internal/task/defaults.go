@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package config defines task and global configuration types, loading, and defaults.
-package config
+// Package task defines task and global configuration types, loading, and defaults.
+package task
 
 const (
 	DefaultMaxTurns   = 200

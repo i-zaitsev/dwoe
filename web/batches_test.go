@@ -12,8 +12,8 @@ import (
 	"github.com/i-zaitsev/pkg/assert"
 
 	"github.com/i-zaitsev/dwoe/internal/batch"
-	"github.com/i-zaitsev/dwoe/internal/config"
 	"github.com/i-zaitsev/dwoe/internal/state"
+	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/workspace"
 )
 
@@ -27,7 +27,7 @@ func batchWorkspace(id string, started, finished *time.Time) *workspace.Workspac
 	sw := state.EmptyWorkspace(id, "name-"+id)
 	sw.StartedAt = started
 	sw.FinishedAt = finished
-	return workspace.New(sw, &config.Task{})
+	return workspace.New(sw, &task.Config{})
 }
 
 // lookupIn resolves workspaces from a map, like the manager does from its store.

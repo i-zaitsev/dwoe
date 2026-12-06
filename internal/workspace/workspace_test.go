@@ -5,18 +5,18 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/i-zaitsev/dwoe/internal/config"
-	"github.com/i-zaitsev/dwoe/internal/config/provider"
 	"github.com/i-zaitsev/dwoe/internal/docker"
 	"github.com/i-zaitsev/dwoe/internal/state"
+	"github.com/i-zaitsev/dwoe/internal/task"
+	"github.com/i-zaitsev/dwoe/internal/task/provider"
 	"github.com/i-zaitsev/pkg/assert"
 )
 
 func newWorkspace(name provider.ModelProviderName) *Workspace {
-	cfg := config.NewTask("ws-name", func(task *config.Task) {
-		task.NoProxy = true
-		task.Agent = &config.Agent{Provider: provider.Provider{Name: name, Model: "test-model"}}
-	}, config.WithGlobals(config.NewGlobal()), config.WithDefaults())
+	cfg := task.New("ws-name", func(taskCfg *task.Config) {
+		taskCfg.NoProxy = true
+		taskCfg.Agent = &task.Agent{Provider: provider.Provider{Name: name, Model: "test-model"}}
+	}, task.WithGlobals(task.NewGlobal()), task.WithDefaults())
 	return &Workspace{
 		Workspace: state.EmptyWorkspace("ws-id", "ws-name"),
 		Config:    cfg,
@@ -111,11 +111,11 @@ func TestWorkspace_Env_PromptFileSynthesizesTaskPrompt(t *testing.T) {
 			t.Parallel()
 			ws := &Workspace{
 				Workspace: state.EmptyWorkspace("ws-id", "ws-name"),
-				Config: config.NewTask("ws-name", func(task *config.Task) {
-					task.NoProxy = true
-					task.Agent = &config.Agent{TaskPrompt: tt.taskPrompt}
-					task.Source = config.Source{PromptFile: tt.promptFile}
-				}, config.WithGlobals(config.NewGlobal()), config.WithDefaults()),
+				Config: task.New("ws-name", func(cfg *task.Config) {
+					cfg.NoProxy = true
+					cfg.Agent = &task.Agent{TaskPrompt: tt.taskPrompt}
+					cfg.Source = task.Source{PromptFile: tt.promptFile}
+				}, task.WithGlobals(task.NewGlobal()), task.WithDefaults()),
 			}
 			env := strings.Join(ws.Env(), "\n")
 			if tt.wantEnv == "" {

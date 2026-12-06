@@ -20,11 +20,11 @@ import (
 	"github.com/docker/go-units"
 	"github.com/google/uuid"
 	"github.com/i-zaitsev/dwoe/internal/batch"
-	"github.com/i-zaitsev/dwoe/internal/config"
 	"github.com/i-zaitsev/dwoe/internal/docker"
 	"github.com/i-zaitsev/dwoe/internal/namegen"
 	"github.com/i-zaitsev/dwoe/internal/sentinel"
 	"github.com/i-zaitsev/dwoe/internal/state"
+	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/template"
 	"gopkg.in/yaml.v3"
 )
@@ -70,7 +70,7 @@ func NewManagerWith(dataDir string, cli DockerClient, state StateStore) (*Manage
 	return newManager(dataDir, cli, state)
 }
 
-func (m *Manager) FindOrCreate(ctx context.Context, cfg *config.Task) (*Workspace, error) {
+func (m *Manager) FindOrCreate(ctx context.Context, cfg *task.Config) (*Workspace, error) {
 	if cfg.PolicyRequiresNew() {
 		return m.Create(cfg)
 	}
@@ -110,7 +110,7 @@ func (m *Manager) FindOrCreate(ctx context.Context, cfg *config.Task) (*Workspac
 // It generates a unique name, creates the directory structure, copies source files,
 // and persists both the config and initial state. On any error, the workspace
 // directory is cleaned up automatically.
-func (m *Manager) Create(cfg *config.Task) (*Workspace, error) {
+func (m *Manager) Create(cfg *task.Config) (*Workspace, error) {
 	slog.Info("workspace: create", "name", cfg.Name)
 	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("workspace: task config: %w", err)
@@ -220,7 +220,7 @@ func initDirs(basePath string) error {
 
 // populateSource copies or clones the task's source code into workspaceDir,
 // then copies any prompt and spec files alongside it.
-func populateSource(cfg *config.Task, workspaceDir string) error {
+func populateSource(cfg *task.Config, workspaceDir string) error {
 	if cfg.Source.LocalPath != "" {
 		if err := CopyLocalDir(cfg.Source.LocalPath, workspaceDir); err != nil {
 			return fmt.Errorf("copy source: %w", err)
@@ -831,7 +831,7 @@ func (m *Manager) startProxy(ctx context.Context, ws *Workspace, netID string) (
 	proxy := ws.Config.Network.Proxy
 	proxyImage := proxy.Image
 	if proxyImage == "" {
-		proxyImage = config.DefaultProxyImage
+		proxyImage = task.DefaultProxyImage
 	}
 	port := proxyPort(proxy)
 
@@ -1006,7 +1006,7 @@ func newManager(dataDir string, cli DockerClient, state StateStore) (*Manager, e
 
 // parseResources converts string-based CPU and memory limits from the task config
 // into the numeric types expected by the Docker API. Invalid values are silently ignored.
-func parseResources(cfg *config.Resources) docker.Resources {
+func parseResources(cfg *task.Resources) docker.Resources {
 	var res docker.Resources
 	if cfg == nil {
 		return res
@@ -1031,7 +1031,7 @@ func parseResources(cfg *config.Resources) docker.Resources {
 }
 
 // storeConfig writes the task config as YAML to the workspace's config.yaml.
-func storeConfig(basePath string, cfg *config.Task) error {
+func storeConfig(basePath string, cfg *task.Config) error {
 	data, err := yaml.Marshal(cfg)
 	if err != nil {
 		return err
@@ -1041,16 +1041,16 @@ func storeConfig(basePath string, cfg *config.Task) error {
 
 // loadConfig reads the task config from the workspace's config.yaml and fills the
 // gaps with defaults, so every caller gets a task with all sections populated.
-func loadConfig(basePath string) (*config.Task, error) {
+func loadConfig(basePath string) (*task.Config, error) {
 	data, err := os.ReadFile(filepath.Join(basePath, "config.yaml"))
 	if err != nil {
 		return nil, err
 	}
-	var cfg config.Task
+	var cfg task.Config
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return nil, err
 	}
-	return config.NewTaskFrom(&cfg, config.NewGlobal()), nil
+	return task.NewFrom(&cfg, task.NewGlobal()), nil
 }
 
 func markedAsDone(basePath string) bool {

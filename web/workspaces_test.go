@@ -15,16 +15,16 @@ import (
 
 	"github.com/i-zaitsev/pkg/assert"
 
-	"github.com/i-zaitsev/dwoe/internal/config"
 	"github.com/i-zaitsev/dwoe/internal/schema/schematest"
 	"github.com/i-zaitsev/dwoe/internal/state"
+	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/workspace"
 	"github.com/i-zaitsev/dwoe/pkg/hio/data"
 )
 
 var errStop = errors.New("stop")
 
-func fixtureWorkspace(cfg *config.Task) *workspace.Workspace {
+func fixtureWorkspace(cfg *task.Config) *workspace.Workspace {
 	started := time.Date(2025, time.March, 15, 9, 30, 0, 0, time.UTC)
 	sw := state.EmptyWorkspace("ws-alpha", "alpha")
 	sw.Status = workspace.StatusCompleted
@@ -34,9 +34,9 @@ func fixtureWorkspace(cfg *config.Task) *workspace.Workspace {
 }
 
 func TestSummarize(t *testing.T) {
-	ws := fixtureWorkspace(&config.Task{
+	ws := fixtureWorkspace(&task.Config{
 		Description: "health endpoint",
-		Agent:       &config.Agent{TaskPrompt: "inline"},
+		Agent:       &task.Agent{TaskPrompt: "inline"},
 	})
 
 	got := summarize(ws)
@@ -59,7 +59,7 @@ func TestSummarize_WithoutConfig(t *testing.T) {
 }
 
 func TestDescribe_ReadsPromptFileFromFixture(t *testing.T) {
-	ws := fixtureWorkspace(&config.Task{Source: config.Source{PromptFile: "prompt.md"}})
+	ws := fixtureWorkspace(&task.Config{Source: task.Source{PromptFile: "prompt.md"}})
 
 	got := describe(ws)
 

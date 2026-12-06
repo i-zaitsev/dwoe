@@ -68,7 +68,7 @@ Each `dwoe fire|run` starts two containers:
 * The proxy container that prevents arbitrary web requests.
 
 There are a few [Docker files](docker) to build default agent containers. A custom container can be used instead.
-See examples and [default config](/internal/config/defaults.go). Use YAML files and `run` command to redefine the 
+See examples and [default config](/internal/task/defaults.go). Use YAML files and `run` command to redefine the 
 image, or build the example images with `make images`.
 
 Every agent image carries both agent CLIs, so the same image runs any provider:

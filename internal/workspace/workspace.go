@@ -13,10 +13,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/i-zaitsev/dwoe/internal/config"
-	"github.com/i-zaitsev/dwoe/internal/config/provider"
 	"github.com/i-zaitsev/dwoe/internal/docker"
 	"github.com/i-zaitsev/dwoe/internal/state"
+	"github.com/i-zaitsev/dwoe/internal/task"
+	"github.com/i-zaitsev/dwoe/internal/task/provider"
 	"github.com/i-zaitsev/dwoe/internal/template"
 )
 
@@ -26,11 +26,11 @@ import (
 // the task config.
 type Workspace struct {
 	*state.Workspace
-	Config *config.Task
+	Config *task.Config
 	Done   bool
 }
 
-func New(ws *state.Workspace, cfg *config.Task) *Workspace {
+func New(ws *state.Workspace, cfg *task.Config) *Workspace {
 	return &Workspace{Workspace: ws, Config: cfg}
 }
 
@@ -134,11 +134,11 @@ func (ws *Workspace) proxyURL() string {
 	return fmt.Sprintf("http://%s:%d", host, proxyPort(ws.Config.Network.Proxy))
 }
 
-func proxyPort(p config.Proxy) int {
+func proxyPort(p task.Proxy) int {
 	if p.Port != 0 {
 		return p.Port
 	}
-	return config.DefaultProxyPort
+	return task.DefaultProxyPort
 }
 
 func formatEnv(pairs []envPair) []string {

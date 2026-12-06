@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package config
+package task
 
 import (
 	"os"
@@ -14,43 +14,43 @@ import (
 	"github.com/i-zaitsev/pkg/assert"
 )
 
-func TestLoadTaskConfig(t *testing.T) {
-	task, err := LoadTaskConfig("testdata/task_valid.yaml", NewGlobal())
+func TestLoad(t *testing.T) {
+	cfg, err := Load("testdata/task_valid.yaml", NewGlobal())
 	assert.ErrVal(t, err).Nil().Fatal()
-	assert.Eq(t, task.Resources.CPU, DefaultCPUs)
-	assert.Eq(t, task.Resources.Memory, "16G")
+	assert.Eq(t, cfg.Resources.CPU, DefaultCPUs)
+	assert.Eq(t, cfg.Resources.Memory, "16G")
 }
 
-func TestLoadGlobalConfig(t *testing.T) {
-	cfg, err := LoadGlobalConfig("testdata/global")
+func TestLoadGlobal(t *testing.T) {
+	cfg, err := LoadGlobal("testdata/global")
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Eq(t, cfg.Resources.CPU, "16")
 }
 
-func TestLoadGlobalConfig_MissingFileReturnsDefaults(t *testing.T) {
-	cfg, err := LoadGlobalConfig(t.TempDir())
+func TestLoadGlobal_MissingFileReturnsDefaults(t *testing.T) {
+	cfg, err := LoadGlobal(t.TempDir())
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Eq(t, cfg.Agent.MaxTurns, DefaultMaxTurns)
 	assert.Eq(t, cfg.Resources.CPU, DefaultCPUs)
 	assert.Eq(t, cfg.Resources.Memory, DefaultMemory)
 }
 
-func TestLoadTaskConfig_InheritsGlobalSections(t *testing.T) {
-	global, err := LoadGlobalConfig("testdata/global")
+func TestLoad_InheritsGlobalSections(t *testing.T) {
+	global, err := LoadGlobal("testdata/global")
 	assert.ErrVal(t, err).Nil().Fatal()
 
-	task, err := LoadTaskConfig("testdata/task_valid.yaml", global)
+	cfg, err := Load("testdata/task_valid.yaml", global)
 	assert.ErrVal(t, err).Nil().Fatal()
 
 	// The task provides agent and resources, so those win. It omits git and proxy,
 	// which are inherited as whole sections from global. The default provider's
 	// domains are added to the proxy allowlist.
-	assert.Eq(t, task.Agent.MaxTurns, 9999)
-	assert.Eq(t, task.Resources.Memory, "16G")
-	assert.Eq(t, task.Git.Name, "Global User")
-	assert.Eq(t, task.Git.Email, "global@test.com")
-	assert.Eq(t, task.Network.Proxy.Port, 3128)
-	assert.Eq(t, slices.Contains(task.Network.Proxy.AllowList, ".anthropic.com"), true)
+	assert.Eq(t, cfg.Agent.MaxTurns, 9999)
+	assert.Eq(t, cfg.Resources.Memory, "16G")
+	assert.Eq(t, cfg.Git.Name, "Global User")
+	assert.Eq(t, cfg.Git.Email, "global@test.com")
+	assert.Eq(t, cfg.Network.Proxy.Port, 3128)
+	assert.Eq(t, slices.Contains(cfg.Network.Proxy.AllowList, ".anthropic.com"), true)
 }
 
 func TestLoadAllowListFile(t *testing.T) {
@@ -67,48 +67,48 @@ func TestLoadAllowListFile(t *testing.T) {
 	}
 }
 
-func TestSaveGlobalConfig(t *testing.T) {
+func TestSaveGlobal(t *testing.T) {
 	tmpDir := t.TempDir()
 	var config Global
 	config.Agent.Provider.Model = "test_model"
-	assert.ErrVal(t, SaveGlobalConfig(tmpDir, &config)).Nil().Fatal()
+	assert.ErrVal(t, SaveGlobal(tmpDir, &config)).Nil().Fatal()
 }
 
-func TestInitConfig_CreatesFile(t *testing.T) {
+func TestInitGlobal_CreatesFile(t *testing.T) {
 	dir := t.TempDir()
 
-	path, err := InitConfig(dir)
+	path, err := InitGlobal(dir)
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Eq(t, path, filepath.Join(dir, "config.yaml"))
 
-	cfg, errLoad := LoadGlobalConfig(dir)
+	cfg, errLoad := LoadGlobal(dir)
 	assert.ErrVal(t, errLoad).Nil().Fatal()
 	assert.Eq(t, cfg.Agent.MaxTurns, DefaultMaxTurns)
 	assert.Eq(t, cfg.Resources.CPU, DefaultCPUs)
 }
 
-func TestInitConfig_ExistingFile(t *testing.T) {
+func TestInitGlobal_ExistingFile(t *testing.T) {
 	dir := t.TempDir()
 	original := &Global{}
 	original.Agent.Provider.Model = "custom-model"
-	assert.ErrVal(t, SaveGlobalConfig(dir, original)).Nil().Fatal()
+	assert.ErrVal(t, SaveGlobal(dir, original)).Nil().Fatal()
 
-	path, err := InitConfig(dir)
+	path, err := InitGlobal(dir)
 	assert.ErrVal(t, err).Is(ErrConfigExists).Fatal()
 	assert.Eq(t, path, filepath.Join(dir, "config.yaml"))
 
-	cfg, errLoad := LoadGlobalConfig(dir)
+	cfg, errLoad := LoadGlobal(dir)
 	assert.ErrVal(t, errLoad).Nil().Fatal()
 	assert.Eq(t, cfg.Agent.Provider.Model, "custom-model")
 }
 
-func TestInitConfig_PopulatesGitIdentity(t *testing.T) {
+func TestInitGlobal_PopulatesGitIdentity(t *testing.T) {
 	dir := t.TempDir()
 
-	_, err := InitConfig(dir)
+	_, err := InitGlobal(dir)
 	assert.ErrVal(t, err).Nil().Fatal()
 
-	cfg, errLoad := LoadGlobalConfig(dir)
+	cfg, errLoad := LoadGlobal(dir)
 	assert.ErrVal(t, errLoad).Nil().Fatal()
 
 	name, email := gitGlobalIdentity()

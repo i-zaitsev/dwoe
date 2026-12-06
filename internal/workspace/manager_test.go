@@ -16,10 +16,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/i-zaitsev/dwoe/internal/config"
 	"github.com/i-zaitsev/dwoe/internal/docker"
 	"github.com/i-zaitsev/dwoe/internal/sentinel"
 	"github.com/i-zaitsev/dwoe/internal/state"
+	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/testutil"
 	"github.com/i-zaitsev/pkg/assert"
 )
@@ -31,17 +31,17 @@ func TestNewManager(t *testing.T) {
 }
 
 // testTask completes a task built in a test so it satisfies Manager.Create.
-func testTask(cfg *config.Task) *config.Task {
-	return config.NewTaskFrom(cfg, config.NewGlobal())
+func testTask(cfg *task.Config) *task.Config {
+	return task.NewFrom(cfg, task.NewGlobal())
 }
 
 func TestManager_Create(t *testing.T) {
 	t.Parallel()
 	ts := newTestSetup(t)
 
-	ws, err := ts.manager.Create(testTask(&config.Task{
+	ws, err := ts.manager.Create(testTask(&task.Config{
 		Name:   "test-task",
-		Source: config.Source{LocalPath: t.TempDir()},
+		Source: task.Source{LocalPath: t.TempDir()},
 	}))
 
 	assert.ErrVal(t, err).Nil().Fatal()
@@ -422,14 +422,14 @@ func TestManager_Create_DuplicateName(t *testing.T) {
 	ts := newTestSetup(t)
 	src := t.TempDir()
 
-	ws1, err := ts.manager.Create(testTask(&config.Task{
+	ws1, err := ts.manager.Create(testTask(&task.Config{
 		Name:   "dup-test",
-		Source: config.Source{LocalPath: src},
+		Source: task.Source{LocalPath: src},
 	}))
 	assert.ErrVal(t, err).Nil().Fatal()
-	ws2, err := ts.manager.Create(testTask(&config.Task{
+	ws2, err := ts.manager.Create(testTask(&task.Config{
 		Name:   "dup-test",
-		Source: config.Source{LocalPath: src},
+		Source: task.Source{LocalPath: src},
 	}))
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Eq(t, ws1.Name, "dup-test")
@@ -443,9 +443,9 @@ func TestManager_Create_CopiesPromptFile(t *testing.T) {
 	promptFile := filepath.Join(t.TempDir(), "task-prompt.md")
 	testutil.WriteFile(t, promptFile, "Do the thing")
 
-	ws, err := ts.manager.Create(testTask(&config.Task{
+	ws, err := ts.manager.Create(testTask(&task.Config{
 		Name: "prompt-test",
-		Source: config.Source{
+		Source: task.Source{
 			LocalPath:  srcDir,
 			PromptFile: promptFile,
 		},
@@ -465,9 +465,9 @@ func TestManager_Create_StoresPromptFileAsBasename(t *testing.T) {
 	promptFile := filepath.Join(t.TempDir(), "outside.md")
 	testutil.WriteFile(t, promptFile, "task body")
 
-	ws, err := ts.manager.Create(testTask(&config.Task{
+	ws, err := ts.manager.Create(testTask(&task.Config{
 		Name: "basename-test",
-		Source: config.Source{
+		Source: task.Source{
 			LocalPath:  srcDir,
 			PromptFile: promptFile,
 		},
@@ -486,9 +486,9 @@ func TestManager_Create_PromptFileInsideRepo(t *testing.T) {
 	promptFile := filepath.Join(srcDir, "task.md")
 	testutil.WriteFile(t, promptFile, "inline task body")
 
-	ws, err := ts.manager.Create(testTask(&config.Task{
+	ws, err := ts.manager.Create(testTask(&task.Config{
 		Name: "inside-repo",
-		Source: config.Source{
+		Source: task.Source{
 			LocalPath:  srcDir,
 			PromptFile: promptFile,
 		},
@@ -506,9 +506,9 @@ func TestManager_Create_SpecFileRewritten(t *testing.T) {
 	specFile := filepath.Join(t.TempDir(), "spec.md")
 	testutil.WriteFile(t, specFile, "the spec")
 
-	ws, err := ts.manager.Create(testTask(&config.Task{
+	ws, err := ts.manager.Create(testTask(&task.Config{
 		Name: "spec-test",
-		Source: config.Source{
+		Source: task.Source{
 			LocalPath: srcDir,
 			SpecFile:  specFile,
 		},
@@ -523,9 +523,9 @@ func TestManager_ResolveCompleted(t *testing.T) {
 	t.Parallel()
 	ts := newTestSetup(t)
 
-	ws, err := ts.manager.Create(testTask(&config.Task{
+	ws, err := ts.manager.Create(testTask(&task.Config{
 		Name:   "resolve-test",
-		Source: config.Source{LocalPath: t.TempDir()},
+		Source: task.Source{LocalPath: t.TempDir()},
 	}))
 	assert.ErrVal(t, err).Nil().Fatal()
 
@@ -660,20 +660,20 @@ func TestManager_FindOrCreate_CreatesNew(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name   string
-		policy config.ContinuePolicy
+		policy task.ContinuePolicy
 	}{
-		{"default", config.ContinuePolicyDefault},
-		{"restart", config.ContinuePolicyRestart},
+		{"default", task.ContinuePolicyDefault},
+		{"restart", task.ContinuePolicyRestart},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			ts := newTestSetup(t)
 
-			ws, err := ts.manager.FindOrCreate(context.Background(), testTask(&config.Task{
+			ws, err := ts.manager.FindOrCreate(context.Background(), testTask(&task.Config{
 				Name:           "new-task",
 				ContinuePolicy: tt.policy,
-				Source:         config.Source{LocalPath: t.TempDir()},
+				Source:         task.Source{LocalPath: t.TempDir()},
 			}))
 
 			assert.ErrVal(t, err).Nil().Fatal()
@@ -687,10 +687,10 @@ func TestManager_FindOrCreate_RestartWithExisting(t *testing.T) {
 	ts := newTestSetup(t)
 	ts.setWorkspace(t, "old-ws", StatusCompleted, withName("my-task"))
 
-	ws, err := ts.manager.FindOrCreate(context.Background(), testTask(&config.Task{
+	ws, err := ts.manager.FindOrCreate(context.Background(), testTask(&task.Config{
 		Name:           "my-task",
-		ContinuePolicy: config.ContinuePolicyRestart,
-		Source:         config.Source{LocalPath: t.TempDir()},
+		ContinuePolicy: task.ContinuePolicyRestart,
+		Source:         task.Source{LocalPath: t.TempDir()},
 	}))
 
 	assert.ErrVal(t, err).Nil().Fatal()
@@ -716,10 +716,10 @@ func TestManager_FindOrCreate_Resume(t *testing.T) {
 			ts := newTestSetup(t)
 			ts.setWorkspace(t, "ws-1", tt.status, withName("my-task"))
 
-			ws, err := ts.manager.FindOrCreate(context.Background(), testTask(&config.Task{
+			ws, err := ts.manager.FindOrCreate(context.Background(), testTask(&task.Config{
 				Name:           "my-task",
-				ContinuePolicy: config.ContinuePolicyResume,
-				Source:         config.Source{LocalPath: t.TempDir()},
+				ContinuePolicy: task.ContinuePolicyResume,
+				Source:         task.Source{LocalPath: t.TempDir()},
 			}))
 
 			assert.ErrVal(t, err).Nil().Fatal()
@@ -736,10 +736,10 @@ func TestManager_FindOrCreate_ResumeErrors(t *testing.T) {
 		t.Parallel()
 		ts := newTestSetup(t)
 
-		_, err := ts.manager.FindOrCreate(context.Background(), testTask(&config.Task{
+		_, err := ts.manager.FindOrCreate(context.Background(), testTask(&task.Config{
 			Name:           "nonexistent",
-			ContinuePolicy: config.ContinuePolicyResume,
-			Source:         config.Source{LocalPath: t.TempDir()},
+			ContinuePolicy: task.ContinuePolicyResume,
+			Source:         task.Source{LocalPath: t.TempDir()},
 		}))
 
 		assert.ErrVal(t, err).As(new(*state.NotFoundError)).Fatal()
@@ -749,9 +749,9 @@ func TestManager_FindOrCreate_ResumeErrors(t *testing.T) {
 		t.Parallel()
 		ts := newTestSetup(t)
 
-		_, err := ts.manager.FindOrCreate(context.Background(), testTask(&config.Task{
-			ContinuePolicy: config.ContinuePolicyResume,
-			Source:         config.Source{LocalPath: t.TempDir()},
+		_, err := ts.manager.FindOrCreate(context.Background(), testTask(&task.Config{
+			ContinuePolicy: task.ContinuePolicyResume,
+			Source:         task.Source{LocalPath: t.TempDir()},
 		}))
 
 		assert.ErrVal(t, err).Is(errContinueRequiresName).Fatal()
@@ -763,10 +763,10 @@ func TestManager_FindOrCreate_ResumeDone(t *testing.T) {
 	ts := newTestSetup(t)
 	srcDir := t.TempDir()
 
-	cfg := testTask(&config.Task{
+	cfg := testTask(&task.Config{
 		Name:           "done-task",
-		ContinuePolicy: config.ContinuePolicyResume,
-		Source:         config.Source{LocalPath: srcDir},
+		ContinuePolicy: task.ContinuePolicyResume,
+		Source:         task.Source{LocalPath: srcDir},
 	})
 
 	basePath := ts.setWorkspace(t, "ws-done", StatusCompleted,
@@ -795,10 +795,10 @@ func TestManager_FindOrCreate_ResumeNotDone(t *testing.T) {
 		withConfig("name: not-done-task\nsource:\n  local_path: "+srcDir+"\n"),
 	)
 
-	ws, err := ts.manager.FindOrCreate(context.Background(), testTask(&config.Task{
+	ws, err := ts.manager.FindOrCreate(context.Background(), testTask(&task.Config{
 		Name:           "not-done-task",
-		ContinuePolicy: config.ContinuePolicyResume,
-		Source:         config.Source{LocalPath: srcDir},
+		ContinuePolicy: task.ContinuePolicyResume,
+		Source:         task.Source{LocalPath: srcDir},
 	}))
 
 	assert.ErrVal(t, err).Nil().Fatal()
@@ -823,9 +823,9 @@ func TestManager_Wait_WritesSentinel(t *testing.T) {
 	assert.Eq(t, ts.state.Data["ws-1"].Status, StatusCompleted)
 	assert.PathExists(t, filepath.Join(basePath, ".dwoe-done"))
 
-	cfg := testTask(&config.Task{
+	cfg := testTask(&task.Config{
 		Name:   "sentinel-task",
-		Source: config.Source{LocalPath: srcDir},
+		Source: task.Source{LocalPath: srcDir},
 	})
 	sen := sentinel.FromDir(basePath)
 	assert.True(t, sen.Match(cfg))

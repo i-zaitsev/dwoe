@@ -14,7 +14,7 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/i-zaitsev/dwoe/internal/config/provider"
+	"github.com/i-zaitsev/dwoe/internal/task/provider"
 	"github.com/i-zaitsev/dwoe/internal/workspace"
 	"github.com/i-zaitsev/dwoe/pkg/hio"
 	"github.com/i-zaitsev/dwoe/pkg/hio/config"

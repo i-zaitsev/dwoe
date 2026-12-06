@@ -15,10 +15,10 @@ import (
 	"time"
 
 	"github.com/i-zaitsev/dwoe/internal/cli"
-	"github.com/i-zaitsev/dwoe/internal/config"
-	"github.com/i-zaitsev/dwoe/internal/config/provider"
 	"github.com/i-zaitsev/dwoe/internal/sentinel"
 	"github.com/i-zaitsev/dwoe/internal/state"
+	"github.com/i-zaitsev/dwoe/internal/task"
+	"github.com/i-zaitsev/dwoe/internal/task/provider"
 	"github.com/i-zaitsev/dwoe/internal/testfake"
 	"github.com/i-zaitsev/dwoe/internal/testutil"
 	"github.com/i-zaitsev/dwoe/internal/workspace"
@@ -63,17 +63,17 @@ const fakeContainer = "fake-container"
 
 func writeTaskFile(t *testing.T, dir, name string) string {
 	t.Helper()
-	return testutil.WriteTaskFile(t, filepath.Join(dir, "task.yaml"), &config.Task{
+	return testutil.WriteTaskFile(t, filepath.Join(dir, "task.yaml"), &task.Config{
 		Name:   name,
-		Source: config.Source{LocalPath: t.TempDir()},
+		Source: task.Source{LocalPath: t.TempDir()},
 	})
 }
 
 func writeBatchTaskFile(t *testing.T, dir, taskName, srcDir string) string {
 	t.Helper()
-	return testutil.WriteBatchTaskFile(t, dir, &config.Task{
+	return testutil.WriteBatchTaskFile(t, dir, &task.Config{
 		Name:   taskName,
-		Source: config.Source{LocalPath: srcDir},
+		Source: task.Source{LocalPath: srcDir},
 	})
 }
 
@@ -115,10 +115,10 @@ func createDoneWorkspaceTask(t *testing.T, setup *cmdTestSetup) string {
 	)
 	testutil.WriteFile(t, filepath.Join(ws.BasePath, "config.yaml"), taskYAML)
 
-	sen := sentinel.FromConfig(config.NewTaskFrom(&config.Task{
+	sen := sentinel.FromConfig(task.NewFrom(&task.Config{
 		Name:   "done-task",
-		Source: config.Source{LocalPath: srcDir},
-	}, config.NewGlobal()))
+		Source: task.Source{LocalPath: srcDir},
+	}, task.NewGlobal()))
 	assert.ErrVal(t, sen.Write(ws.BasePath)).Nil().Fatal()
 
 	taskFile := filepath.Join(t.TempDir(), "task.yaml")

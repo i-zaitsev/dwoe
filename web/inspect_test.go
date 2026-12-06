@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/i-zaitsev/dwoe/internal/config"
 	"github.com/i-zaitsev/dwoe/internal/state"
+	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/testutil"
 	"github.com/i-zaitsev/dwoe/internal/workspace"
 	"github.com/i-zaitsev/pkg/assert"
@@ -38,9 +38,9 @@ func TestResolvePromptContent(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			ws := workspace.New(
 				state.EmptyWorkspace("test-id", "test-ws"),
-				&config.Task{
-					Agent:  &config.Agent{TaskPrompt: tt.taskPrompt},
-					Source: config.Source{PromptFile: tt.promptFile},
+				&task.Config{
+					Agent:  &task.Agent{TaskPrompt: tt.taskPrompt},
+					Source: task.Source{PromptFile: tt.promptFile},
 				},
 			)
 			ws.BasePath = base

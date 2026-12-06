@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package config
+package task
 
 import (
 	"bufio"
@@ -19,12 +19,12 @@ import (
 
 var ErrConfigExists = errors.New("config already exists")
 
-// LoadTaskConfig reads a task file.
+// Load reads a task file.
 //
 // It fills gaps from global settings and defaults and returns a ready-to-use task.
 // Relative source paths are resolved against the task file's directory. Any referenced allowlist file is merged in.
 // Caller options are applied after the file and global values but before defaults and take precedence over both.
-func LoadTaskConfig(taskPath string, g *Global, opts ...TaskOpt) (*Task, error) {
+func Load(taskPath string, g *Global, opts ...Opt) (*Config, error) {
 	slog.Info("config: load-task", "path", taskPath)
 
 	parsed, err := decodeTaskFile(taskPath)
@@ -32,23 +32,23 @@ func LoadTaskConfig(taskPath string, g *Global, opts ...TaskOpt) (*Task, error) 
 		return nil, err
 	}
 
-	task := NewTaskFrom(parsed, g, opts...)
-	task.ResolvePaths(filepath.Dir(taskPath))
+	cfg := NewFrom(parsed, g, opts...)
+	cfg.ResolvePaths(filepath.Dir(taskPath))
 
-	if task.Network.AllowListFile != "" {
-		slog.Debug("config: load-task", "allowlist", task.Network.AllowListFile)
-		extra, errAL := loadAllowListFile(task.Network.AllowListFile)
+	if cfg.Network.AllowListFile != "" {
+		slog.Debug("config: load-task", "allowlist", cfg.Network.AllowListFile)
+		extra, errAL := loadAllowListFile(cfg.Network.AllowListFile)
 		if errAL != nil {
 			return nil, fmt.Errorf("load allowlist file: %w", errAL)
 		}
-		task.Network.Proxy.AllowList = append(task.Network.Proxy.AllowList, extra...)
+		cfg.Network.Proxy.AllowList = append(cfg.Network.Proxy.AllowList, extra...)
 	}
 
-	return task, nil
+	return cfg, nil
 }
 
 // decodeTaskFile reads and YAML-decodes a task file without applying any defaults.
-func decodeTaskFile(taskPath string) (*Task, error) {
+func decodeTaskFile(taskPath string) (*Config, error) {
 	f, err := os.Open(taskPath)
 	if err != nil {
 		return nil, fmt.Errorf("open file: %s: %w", taskPath, err)
@@ -57,17 +57,17 @@ func decodeTaskFile(taskPath string) (*Task, error) {
 		_ = f.Close()
 	}()
 
-	var task Task
-	if errDec := yaml.NewDecoder(f).Decode(&task); errDec != nil {
+	var cfg Config
+	if errDec := yaml.NewDecoder(f).Decode(&cfg); errDec != nil {
 		return nil, fmt.Errorf("decode YAML: %w", errDec)
 	}
-	return &task, nil
+	return &cfg, nil
 }
 
-// LoadGlobalConfig loads global configuration from config.yaml in the given data directory.
+// LoadGlobal loads global configuration from config.yaml in the given data directory.
 // If the file does not exist, it returns a Global with default values.
 // Returns an error only if the file exists but cannot be read or parsed.
-func LoadGlobalConfig(dataDir string) (*Global, error) {
+func LoadGlobal(dataDir string) (*Global, error) {
 	slog.Debug("config: load-global", "datadir", dataDir)
 	configPath := filepath.Join(dataDir, "config.yaml")
 
@@ -93,10 +93,10 @@ func LoadGlobalConfig(dataDir string) (*Global, error) {
 	return &global, nil
 }
 
-// SaveGlobalConfig writes the global configuration to config.yaml in the given data directory.
+// SaveGlobal writes the global configuration to config.yaml in the given data directory.
 // It creates the directory if it does not exist. Returns an error if the directory
 // cannot be created or the file cannot be written.
-func SaveGlobalConfig(dataDir string, config *Global) error {
+func SaveGlobal(dataDir string, config *Global) error {
 	slog.Info("config: save-global", "datadir", dataDir)
 	if err := os.MkdirAll(dataDir, 0o775); err != nil {
 		return fmt.Errorf("cannot create data dir: %s: %w", dataDir, err)
@@ -147,11 +147,11 @@ func loadAllowListFile(path string) ([]string, error) {
 	return domains, scanner.Err()
 }
 
-// InitConfig creates a default config.yaml in dataDir if it does not exist.
+// InitGlobal creates a default config.yaml in dataDir if it does not exist.
 // Always returns the config file path.
 // Returns nil error on creation, ErrConfigExists if the file already exists,
 // or another error if creation fails.
-func InitConfig(dataDir string) (string, error) {
+func InitGlobal(dataDir string) (string, error) {
 	configPath := filepath.Join(dataDir, "config.yaml")
 	if _, err := os.Stat(configPath); err == nil {
 		return configPath, ErrConfigExists
@@ -160,7 +160,7 @@ func InitConfig(dataDir string) (string, error) {
 	name, email := gitGlobalIdentity()
 	cfg.Git.Name = name
 	cfg.Git.Email = email
-	if err := SaveGlobalConfig(dataDir, cfg); err != nil {
+	if err := SaveGlobal(dataDir, cfg); err != nil {
 		return configPath, err
 	}
 	return configPath, nil

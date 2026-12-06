@@ -2,14 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package config
+package task
 
 import (
 	"errors"
 	"path/filepath"
 	"slices"
 
-	"github.com/i-zaitsev/dwoe/internal/config/provider"
+	"github.com/i-zaitsev/dwoe/internal/task/provider"
 )
 
 // Global represents the global user's configuration stored in the data directory.
@@ -30,17 +30,17 @@ func NewGlobal() *Global {
 	return &g
 }
 
-// Task defines the configuration for running a Claude agent in an isolated container.
-// It is typically loaded from a task.yaml file via LoadTaskConfig or LoadMergedConfig.
+// Config defines the configuration for running a Claude agent in an isolated container.
+// It is typically loaded from a task.yaml file via Load.
 //
-// A Task specifies:
+// A Config specifies:
 //   - Source: where to get the code (git repo or local path), plus prompt/spec files
 //   - Agent: model selection, turn limits, environment variables, and permissions
 //   - Network: proxy settings and domain allowlists for filtered internet access
 //   - Resources: CPU and memory limits for the container
 //
 // Use Validate to check required fields.
-type Task struct {
+type Config struct {
 	Name           string         `yaml:"name"`
 	Description    string         `yaml:"description,omitempty"`
 	Source         Source         `yaml:"source"`
@@ -54,14 +54,14 @@ type Task struct {
 	Git       *GitUser   `yaml:"git"`
 }
 
-// TaskOpt configures a newly created task.
-type TaskOpt func(*Task)
+// Opt configures a newly created task.
+type Opt func(*Config)
 
-// NewTask creates a task with the given name and options applied.
+// New creates a task with the given name and options applied.
 // Provider resolution always runs after the options, since every task needs a
 // resolved provider to be runnable.
-func NewTask(name string, opts ...TaskOpt) *Task {
-	t := &Task{Name: name}
+func New(name string, opts ...Opt) *Config {
+	t := &Config{Name: name}
 	for _, opt := range opts {
 		opt(t)
 	}
@@ -73,7 +73,7 @@ func NewTask(name string, opts ...TaskOpt) *Task {
 // The provider's auth env vars and allowed domains are intrinsic and always
 // sourced from the registry. A user-set model is preserved. The provider's
 // domains are added to the proxy allowlist unless the proxy is disabled.
-func (t *Task) resolveProvider() {
+func (t *Config) resolveProvider() {
 	if t.Agent == nil {
 		t.Agent = &Agent{}
 	}
@@ -96,15 +96,15 @@ func (t *Task) resolveProvider() {
 	}
 }
 
-// NewTaskWithParams creates a task configured from global settings and with default values initialized.
-func NewTaskWithParams(name, sourceDir string, g *Global) *Task {
-	return NewTask(name, WithGlobals(g), WithFallbackSourceDir(sourceDir), WithDefaults())
+// NewWithParams creates a task configured from global settings and with default values initialized.
+func NewWithParams(name, sourceDir string, g *Global) *Config {
+	return New(name, WithGlobals(g), WithFallbackSourceDir(sourceDir), WithDefaults())
 }
 
 // WithGlobals fills task sections that are not set with values copied from global.
-// Value copies each section so a task never shares state with the Global.
-func WithGlobals(g *Global) TaskOpt {
-	return func(t *Task) {
+// It copies each section, so a task never shares state with the Global.
+func WithGlobals(g *Global) Opt {
+	return func(t *Config) {
 		if t.Agent == nil {
 			agent := g.Agent
 			t.Agent = &agent
@@ -123,18 +123,18 @@ func WithGlobals(g *Global) TaskOpt {
 	}
 }
 
-// NewTaskFrom builds a complete task from src, filling gaps from global settings
+// NewFrom builds a complete task from src, filling gaps from global settings
 // and defaults. Options are applied before the defaults.
-func NewTaskFrom(src *Task, g *Global, opts ...TaskOpt) *Task {
-	build := []TaskOpt{withTaskConfig(src), WithGlobals(g)}
+func NewFrom(src *Config, g *Global, opts ...Opt) *Config {
+	build := []Opt{withTaskConfig(src), WithGlobals(g)}
 	build = append(build, opts...)
 	build = append(build, WithDefaults())
-	return NewTask(src.Name, build...)
+	return New(src.Name, build...)
 }
 
 // withTaskConfig seeds a task from the values of an existing task.
-func withTaskConfig(src *Task) TaskOpt {
-	return func(t *Task) {
+func withTaskConfig(src *Config) Opt {
+	return func(t *Config) {
 		t.Description = src.Description
 		t.Source = src.Source
 		t.ContinuePolicy = src.ContinuePolicy
@@ -147,21 +147,21 @@ func withTaskConfig(src *Task) TaskOpt {
 }
 
 // EnsureSource sets Source.LocalPath to dir when neither LocalPath nor Repo is configured.
-func (t *Task) EnsureSource(dir string) {
+func (t *Config) EnsureSource(dir string) {
 	if dir != "" && t.Source.LocalPath == "" && t.Source.Repo == "" {
 		t.Source.LocalPath = dir
 	}
 }
 
 // WithFallbackSourceDir applies EnsureSource when the task is built.
-func WithFallbackSourceDir(sourceDir string) TaskOpt {
-	return func(t *Task) { t.EnsureSource(sourceDir) }
+func WithFallbackSourceDir(sourceDir string) Opt {
+	return func(t *Config) { t.EnsureSource(sourceDir) }
 }
 
 // WithModel overrides the agent model. An empty value is ignored. The model string
 // is taken as provided; it is not checked against the provider's catalogue.
-func WithModel(model string) TaskOpt {
-	return func(t *Task) {
+func WithModel(model string) Opt {
+	return func(t *Config) {
 		if model == "" {
 			return
 		}
@@ -173,8 +173,8 @@ func WithModel(model string) TaskOpt {
 }
 
 // WithDefaults sets reasonable default values to the task if not configured.
-func WithDefaults() TaskOpt {
-	return func(t *Task) {
+func WithDefaults() Opt {
+	return func(t *Config) {
 		if t.Agent == nil {
 			t.Agent = &Agent{}
 		}
@@ -223,7 +223,7 @@ func Validate(v Validator) error {
 // Validate checks that the task configuration is ready to start a container.
 // By the time it is called, defaults and global settings must already be applied,
 // so every nil-able section is expected to be populated.
-func (t *Task) Validate() error {
+func (t *Config) Validate() error {
 	configs := []Validator{&t.Source, t.Agent, t.Resources, t.Git}
 	for _, c := range configs {
 		if err := Validate(c); err != nil {
@@ -234,13 +234,13 @@ func (t *Task) Validate() error {
 }
 
 // PolicyRequiresNew returns true if the task config requires restart instead of resuming.
-func (t *Task) PolicyRequiresNew() bool {
+func (t *Config) PolicyRequiresNew() bool {
 	return t.ContinuePolicy != ContinuePolicyResume
 }
 
 // ResolvePaths converts relative paths in Source fields to absolute paths
 // based on the given task directory. Paths that are already absolute are unchanged.
-func (t *Task) ResolvePaths(taskDir string) {
+func (t *Config) ResolvePaths(taskDir string) {
 	taskDirAbs, err := filepath.Abs(taskDir)
 	if err != nil {
 		taskDirAbs = taskDir

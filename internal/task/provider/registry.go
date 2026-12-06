@@ -42,7 +42,7 @@ func RegisterProviders(providers []Provider) {
 	}
 }
 
-// Names ProviderNames returns the registered provider names in sorted order.
+// Names returns the registered provider names in sorted order.
 func Names() []string {
 	var names []string
 	for _, p := range providersList {

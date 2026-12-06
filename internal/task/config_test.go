@@ -2,14 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-package config
+package task
 
 import (
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/i-zaitsev/dwoe/internal/config/provider"
+	"github.com/i-zaitsev/dwoe/internal/task/provider"
 	"github.com/i-zaitsev/pkg/assert"
 )
 
@@ -60,11 +60,11 @@ func TestSource_Validate(t *testing.T) {
 	}
 }
 
-func TestTask_Validate(t *testing.T) {
+func TestConfig_Validate(t *testing.T) {
 	t.Parallel()
 
-	build := func(mutate func(*Task)) *Task {
-		task := &Task{
+	build := func(mutate func(*Config)) *Config {
+		cfg := &Config{
 			Name:      "test",
 			Source:    Source{Repo: "example/repo", Branch: "main"},
 			Agent:     &Agent{Provider: provider.Lookup(provider.DefaultModelProvider)},
@@ -72,14 +72,14 @@ func TestTask_Validate(t *testing.T) {
 			Git:       &GitUser{},
 		}
 		if mutate != nil {
-			mutate(task)
+			mutate(cfg)
 		}
-		return task
+		return cfg
 	}
 
 	tests := []struct {
 		name    string
-		task    *Task
+		task    *Config
 		wantErr string
 	}{
 		{
@@ -89,22 +89,22 @@ func TestTask_Validate(t *testing.T) {
 		},
 		{
 			"empty name allowed",
-			build(func(t *Task) { t.Name = "" }),
+			build(func(t *Config) { t.Name = "" }),
 			"",
 		},
 		{
 			"invalid source propagates",
-			build(func(t *Task) { t.Source = Source{} }),
+			build(func(t *Config) { t.Source = Source{} }),
 			"either repo or local path should be provided",
 		},
 		{
 			"missing agent",
-			build(func(t *Task) { t.Agent = nil }),
+			build(func(t *Config) { t.Agent = nil }),
 			"agent is not configured",
 		},
 		{
 			"missing resources",
-			build(func(t *Task) { t.Resources = nil }),
+			build(func(t *Config) { t.Resources = nil }),
 			"resources are not configured",
 		},
 	}
@@ -132,8 +132,8 @@ func TestWithFallbackSourceDir(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			task := NewTask("test", func(task *Task) { task.Source = tt.source }, WithFallbackSourceDir(tt.dir))
-			assert.Eq(t, task.Source.LocalPath, tt.wantPath)
+			cfg := New("test", func(cfg *Config) { cfg.Source = tt.source }, WithFallbackSourceDir(tt.dir))
+			assert.Eq(t, cfg.Source.LocalPath, tt.wantPath)
 		})
 	}
 }
@@ -141,13 +141,13 @@ func TestWithFallbackSourceDir(t *testing.T) {
 func TestWithDefaults(t *testing.T) {
 	t.Parallel()
 
-	task := NewTask("test", WithDefaults())
+	cfg := New("test", WithDefaults())
 
-	assert.Eq(t, task.Agent.MaxTurns, DefaultMaxTurns)
-	assert.Eq(t, task.Resources.CPU, DefaultCPUs)
-	assert.Eq(t, task.Resources.Memory, DefaultMemory)
-	assert.Eq(t, task.Agent.Image, DefaultImage)
-	assert.Eq(t, len(task.Agent.Permissions), len(DefaultPermissions))
+	assert.Eq(t, cfg.Agent.MaxTurns, DefaultMaxTurns)
+	assert.Eq(t, cfg.Resources.CPU, DefaultCPUs)
+	assert.Eq(t, cfg.Resources.Memory, DefaultMemory)
+	assert.Eq(t, cfg.Agent.Image, DefaultImage)
+	assert.Eq(t, len(cfg.Agent.Permissions), len(DefaultPermissions))
 }
 
 func TestWithModel(t *testing.T) {
@@ -167,11 +167,11 @@ func TestWithModel(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			task := NewTask("test", func(task *Task) {
-				task.Agent = &Agent{Provider: provider.Provider{Model: tt.fileModel}}
+			cfg := New("test", func(cfg *Config) {
+				cfg.Agent = &Agent{Provider: provider.Provider{Model: tt.fileModel}}
 			}, WithModel(tt.flagModel), WithDefaults())
 
-			assert.Eq(t, task.Agent.Provider.Model, tt.want)
+			assert.Eq(t, cfg.Agent.Provider.Model, tt.want)
 		})
 	}
 }
@@ -179,43 +179,43 @@ func TestWithModel(t *testing.T) {
 func TestWithDefaults_LanguageImage(t *testing.T) {
 	t.Parallel()
 
-	task := NewTask("test", func(task *Task) { task.Agent = &Agent{Language: "go"} }, WithDefaults())
+	cfg := New("test", func(cfg *Config) { cfg.Agent = &Agent{Language: "go"} }, WithDefaults())
 
-	assert.Eq(t, task.Agent.Image, "dwoe-agent:go")
+	assert.Eq(t, cfg.Agent.Image, "dwoe-agent:go")
 }
 
 func TestWithDefaults_ExplicitPermissions(t *testing.T) {
 	t.Parallel()
 
 	custom := []string{"Bash(go:*)"}
-	task := NewTask("test", func(task *Task) { task.Agent = &Agent{Permissions: custom} }, WithDefaults())
+	cfg := New("test", func(cfg *Config) { cfg.Agent = &Agent{Permissions: custom} }, WithDefaults())
 
-	if len(task.Agent.Permissions) != 1 || task.Agent.Permissions[0] != "Bash(go:*)" {
-		t.Errorf("explicit permissions should not be overridden, got %v", task.Agent.Permissions)
+	if len(cfg.Agent.Permissions) != 1 || cfg.Agent.Permissions[0] != "Bash(go:*)" {
+		t.Errorf("explicit permissions should not be overridden, got %v", cfg.Agent.Permissions)
 	}
 }
 
-func TestTask_ResolvePaths(t *testing.T) {
+func TestConfig_ResolvePaths(t *testing.T) {
 	t.Parallel()
 
-	task := &Task{}
-	task.Source.SpecFile = "spec.md"
-	task.Source.PromptFile = "prompt.txt"
+	cfg := &Config{}
+	cfg.Source.SpecFile = "spec.md"
+	cfg.Source.PromptFile = "prompt.txt"
 	testDir := t.TempDir()
 
-	task.ResolvePaths(testDir)
+	cfg.ResolvePaths(testDir)
 
 	for _, tc := range []struct {
 		want, got string
 	}{
-		{filepath.Join(testDir, "spec.md"), task.Source.SpecFile},
-		{filepath.Join(testDir, "prompt.txt"), task.Source.PromptFile},
+		{filepath.Join(testDir, "spec.md"), cfg.Source.SpecFile},
+		{filepath.Join(testDir, "prompt.txt"), cfg.Source.PromptFile},
 	} {
 		assert.Eq(t, tc.want, tc.got)
 	}
 }
 
-func TestTask_PolicyRequiresNew(t *testing.T) {
+func TestConfig_PolicyRequiresNew(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		policy ContinuePolicy
@@ -226,8 +226,8 @@ func TestTask_PolicyRequiresNew(t *testing.T) {
 		{ContinuePolicyResume, false},
 	}
 	for _, tt := range tests {
-		task := &Task{ContinuePolicy: tt.policy}
-		assert.Eq(t, task.PolicyRequiresNew(), tt.want)
+		cfg := &Config{ContinuePolicy: tt.policy}
+		assert.Eq(t, cfg.PolicyRequiresNew(), tt.want)
 	}
 }
 

@@ -4,7 +4,7 @@ import (
 	"fmt"
 )
 
-// ModelProviderName defines a service which API is used to run agents.
+// ModelProviderName defines a service whose API is used to run agents.
 type ModelProviderName int
 
 const (
@@ -14,7 +14,7 @@ const (
 )
 
 // Balanced everyday models are used as defaults.
-// Should be updated as new versions released or the older ones getting deprecated.
+// Should be updated as new versions are released or older ones are deprecated.
 const (
 	DefaultOpenAIModel    = "gpt-5.6-terra"
 	DefaultAnthropicModel = "claude-sonnet-5"
@@ -31,7 +31,7 @@ func (p ModelProviderName) String() string {
 	}
 }
 
-func (p ModelProviderName) MarshalYAML() (interface{}, error) {
+func (p ModelProviderName) MarshalYAML() (any, error) {
 	if p == ModelProviderUnknown {
 		return nil, nil
 	}
@@ -52,7 +52,7 @@ func ParseName(s string) (ModelProviderName, error) {
 	return ModelProviderUnknown, fmt.Errorf("unknown provider name: %s", s)
 }
 
-func (p *ModelProviderName) UnmarshalYAML(unmarshal func(interface{}) error) error {
+func (p *ModelProviderName) UnmarshalYAML(unmarshal func(any) error) error {
 	var s string
 	if err := unmarshal(&s); err != nil {
 		return err

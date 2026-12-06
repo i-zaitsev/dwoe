@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/i-zaitsev/dwoe/internal/batch"
-	"github.com/i-zaitsev/dwoe/internal/config"
+	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/testutil"
 	"github.com/i-zaitsev/pkg/assert"
 )
@@ -50,10 +50,10 @@ func TestBatchCmd_Run(t *testing.T) {
 
 	cmd := &cmdBatch{
 		dir: batchDir,
-		loadConfig: func(taskPath, _ string) (*config.Task, error) {
-			return &config.Task{
+		loadConfig: func(taskPath, _ string) (*task.Config, error) {
+			return &task.Config{
 				Name:   filepath.Base(taskPath),
-				Source: config.Source{LocalPath: srcDir},
+				Source: task.Source{LocalPath: srcDir},
 			}, nil
 		},
 		ensureRepo: func(_, _, _ string) error { return nil },
@@ -89,10 +89,10 @@ func TestBatchCmd_Run_PartialFailure(t *testing.T) {
 
 	cmd := &cmdBatch{
 		dir: batchDir,
-		loadConfig: func(taskPath, _ string) (*config.Task, error) {
-			return &config.Task{
+		loadConfig: func(taskPath, _ string) (*task.Config, error) {
+			return &task.Config{
 				Name:   filepath.Base(taskPath),
-				Source: config.Source{LocalPath: srcDir},
+				Source: task.Source{LocalPath: srcDir},
 			}, nil
 		},
 		ensureRepo: func(_, _, _ string) error { return nil },
@@ -114,17 +114,17 @@ func TestBatchCmd_Run_DoneTask_KeepsRecordAligned(t *testing.T) {
 	srcDir := t.TempDir()
 	doneFile := createDoneWorkspaceTask(t, setup)
 	batchDir := filepath.Dir(doneFile)
-	testutil.WriteTaskFile(t, filepath.Join(batchDir, "z-beta.yaml"), &config.Task{
+	testutil.WriteTaskFile(t, filepath.Join(batchDir, "z-beta.yaml"), &task.Config{
 		Name:   "beta",
-		Source: config.Source{LocalPath: srcDir},
+		Source: task.Source{LocalPath: srcDir},
 	})
 
 	cmd := &cmdBatch{
 		dir: batchDir,
-		loadConfig: func(taskPath, _ string) (*config.Task, error) {
-			return &config.Task{
+		loadConfig: func(taskPath, _ string) (*task.Config, error) {
+			return &task.Config{
 				Name:   filepath.Base(taskPath),
-				Source: config.Source{LocalPath: srcDir},
+				Source: task.Source{LocalPath: srcDir},
 			}, nil
 		},
 		ensureRepo: func(_, _, _ string) error { return nil },
@@ -204,17 +204,17 @@ func TestBatchCmd_Run_WithSourceDir(t *testing.T) {
 	batchDir := t.TempDir()
 	promptFile := filepath.Join(batchDir, "prompt.md")
 	testutil.WriteFile(t, promptFile, "do the thing")
-	testutil.WriteTaskFile(t, filepath.Join(batchDir, "task-light.yaml"), &config.Task{
+	testutil.WriteTaskFile(t, filepath.Join(batchDir, "task-light.yaml"), &task.Config{
 		Name:   "light-task",
-		Source: config.Source{PromptFile: promptFile},
+		Source: task.Source{PromptFile: promptFile},
 	})
 
 	cmd := &cmdBatch{
 		dir: batchDir,
-		loadConfig: func(_, _ string) (*config.Task, error) {
-			return &config.Task{
+		loadConfig: func(_, _ string) (*task.Config, error) {
+			return &task.Config{
 				Name:   "light-task",
-				Source: config.Source{},
+				Source: task.Source{},
 			}, nil
 		},
 		ensureRepo: func(_, _, _ string) error { return nil },

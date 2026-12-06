@@ -15,8 +15,8 @@ import (
 
 	"github.com/i-zaitsev/dwoe/internal/batch"
 	"github.com/i-zaitsev/dwoe/internal/cli"
-	"github.com/i-zaitsev/dwoe/internal/config"
-	"github.com/i-zaitsev/dwoe/internal/config/provider"
+	"github.com/i-zaitsev/dwoe/internal/task"
+	"github.com/i-zaitsev/dwoe/internal/task/provider"
 	"github.com/i-zaitsev/pkg/cmd"
 )
 
@@ -67,7 +67,7 @@ func (c *cmdFire) Run(e *cli.Env) error {
 	slog.Info("cli: fire", "repo", c.repo, "work", c.work, "model", c.model)
 
 	ctx := e.Context()
-	global, err := config.LoadGlobalConfig(e.DataDir())
+	global, err := task.LoadGlobal(e.DataDir())
 	if err != nil {
 		return cmd.Errorf(c, "load global config: %w", err)
 	}
@@ -77,8 +77,8 @@ func (c *cmdFire) Run(e *cli.Env) error {
 		return cmd.Errorf(c, "%w", err)
 	}
 
-	seed := &config.Task{
-		Agent: &config.Agent{
+	seed := &task.Config{
+		Agent: &task.Agent{
 			Provider: provider.Provider{Name: providerName, Model: c.model},
 		},
 	}
@@ -104,7 +104,7 @@ func (c *cmdFire) Run(e *cli.Env) error {
 	}
 
 	if name, email := gitIdentity(); name != "" || email != "" {
-		seed.Git = &config.GitUser{Name: name, Email: email}
+		seed.Git = &task.GitUser{Name: name, Email: email}
 	}
 
 	if e.NoProxy() {
@@ -113,14 +113,14 @@ func (c *cmdFire) Run(e *cli.Env) error {
 	if e.TaskName() != "" {
 		seed.Name = e.TaskName()
 	}
-	task := config.NewTaskFrom(seed, global)
+	cfg := task.NewFrom(seed, global)
 
 	manager, err := e.Manager()
 	if err != nil {
 		return cmd.Errorf(c, "%w", err)
 	}
 
-	ws, err := manager.Create(task)
+	ws, err := manager.Create(cfg)
 	if err != nil {
 		return cmd.Errorf(c, "%w", err)
 	}

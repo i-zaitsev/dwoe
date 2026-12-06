@@ -1,4 +1,4 @@
-package config
+package task
 
 import "fmt"
 
@@ -23,7 +23,7 @@ var continuePolicyNames = map[string]ContinuePolicy{
 }
 
 // MarshalYAML encodes the policy as its lowercase string name, defaulting to "default".
-func (p ContinuePolicy) MarshalYAML() (interface{}, error) {
+func (p ContinuePolicy) MarshalYAML() (any, error) {
 	for name, val := range continuePolicyNames {
 		if val == p && name != "" {
 			return name, nil
@@ -33,7 +33,7 @@ func (p ContinuePolicy) MarshalYAML() (interface{}, error) {
 }
 
 // UnmarshalYAML decodes the policy from its string name, returning an error for unknown values.
-func (p *ContinuePolicy) UnmarshalYAML(unmarshal func(interface{}) error) error {
+func (p *ContinuePolicy) UnmarshalYAML(unmarshal func(any) error) error {
 	var s string
 	if err := unmarshal(&s); err != nil {
 		return err
