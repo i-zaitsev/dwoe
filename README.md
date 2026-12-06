@@ -79,7 +79,11 @@ Each `dwoe fire|run` starts two containers:
 * The one with agentic loop implementing the task, and
 * The proxy container that prevents arbitrary web requests.
 
-The agent container has no direct route to the internet: only the proxy does.
+The agent container has no direct route to the internet: only the proxy does. A network set with `network.name`
+is reused if it exists, unless it has a route to the internet and the task runs with the proxy: such a run is refused.
+
+Workers started with an older `dwoe` are not tracked after an upgrade: stop or finish them with the old binary
+before upgrading, and rebuild the agent images with `make images`.
 
 There are a few [Docker files](docker) to build default agent containers. A custom container can be used instead.
 See examples and [default config](/internal/task/defaults.go). Use YAML files and `run` command to redefine the 
