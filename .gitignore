@@ -49,3 +49,8 @@ examples/*/repo/.git
 # Automation
 .air/
 .codex
+
+# local 
+.env
+.context
+
