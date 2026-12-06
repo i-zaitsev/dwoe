@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/google/uuid"
@@ -117,6 +118,30 @@ func LoadOrCreate(dataDir, id, sourceDir string) (*Record, error) {
 		SourceDir: sourceDir,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339),
 	}, nil
+}
+
+// AddEntry appends entry to the batch record id, creating the record with sourceDir if it does not exist.
+// The update holds a lock on the record, so entries added at the same time are all kept.
+func AddEntry(dataDir, id, sourceDir string, entry Entry) error {
+	dir := filepath.Join(dataDir, "batches")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("batch add: %w", err)
+	}
+	lock, err := os.OpenFile(filepath.Join(dir, id+".lock"), os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return fmt.Errorf("batch add: %w", err)
+	}
+	defer func() { _ = lock.Close() }()
+	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return fmt.Errorf("batch add: %w", err)
+	}
+
+	rec, err := LoadOrCreate(dataDir, id, sourceDir)
+	if err != nil {
+		return err
+	}
+	rec.Entries = append(rec.Entries, entry)
+	return SaveRecord(dataDir, rec)
 }
 
 func ReadRecords(dataDir, batchSubdir string) ([]*Record, error) {

@@ -5,6 +5,8 @@
 package batch
 
 import (
+	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -123,4 +125,31 @@ func TestBatch_ReadRecords(t *testing.T) {
 	recs, err := ReadRecords("testdata", "batches_many")
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Eq(t, 3, len(recs))
+}
+
+func TestAddEntry_concurrent_keepsAllEntries(t *testing.T) {
+	t.Parallel()
+	dataDir := t.TempDir()
+	const total = 24
+
+	var wg sync.WaitGroup
+	errs := make([]error, total)
+	for i := range total {
+		wg.Go(func() {
+			errs[i] = AddEntry(dataDir, "batch-1", "/src", Entry{WorkspaceID: fmt.Sprintf("ws-%02d", i)})
+		})
+	}
+	wg.Wait()
+
+	for _, err := range errs {
+		assert.ErrVal(t, err).Nil().Fatal()
+	}
+	rec, err := LoadRecord(dataDir, "batch-1")
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Eq(t, rec.SourceDir, "/src")
+	seen := make(map[string]bool)
+	for _, entry := range rec.Entries {
+		seen[entry.WorkspaceID] = true
+	}
+	assert.Eq(t, len(seen), total)
 }

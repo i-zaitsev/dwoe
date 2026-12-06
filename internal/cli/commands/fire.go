@@ -133,16 +133,17 @@ func (c *cmdFire) Run(e *cli.Env) error {
 	e.Print("- ID: %s\n", ws.ID)
 
 	if c.batchID != "" {
-		rec, errBatch := batch.LoadOrCreate(e.DataDir(), c.batchID, c.repo)
-		if errBatch != nil {
-			return cmd.ScopedError(c, errBatch)
+		source := c.repo
+		if cfg.Source.LocalPath != "" {
+			source = cfg.Source.LocalPath
 		}
-		rec.Entries = append(rec.Entries, batch.Entry{
-			WorkspaceID: ws.ID,
-			Branch:      batch.BranchName(filepath.Base(c.work)),
-		})
-		if errSave := batch.SaveRecord(e.DataDir(), rec); errSave != nil {
-			return cmd.ScopedError(c, errSave)
+		branch := ws.Name
+		if c.work != "" {
+			branch = batch.BranchName(filepath.Base(c.work))
+		}
+		entry := batch.Entry{WorkspaceID: ws.ID, Branch: branch}
+		if errBatch := batch.AddEntry(e.DataDir(), c.batchID, source, entry); errBatch != nil {
+			return cmd.ScopedError(c, errBatch)
 		}
 		e.Print("- Batch: %s\n", c.batchID)
 	}

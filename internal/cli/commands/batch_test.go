@@ -6,13 +6,17 @@ package commands
 
 import (
 	"context"
+	"errors"
 	"io"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/i-zaitsev/dwoe/internal/batch"
 	"github.com/i-zaitsev/dwoe/internal/cli"
+	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/dwoe/internal/sandbox"
 	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/testutil"
@@ -109,6 +113,105 @@ func TestBatchCmd_Run_PartialFailure(t *testing.T) {
 		"Summary: 2 total,",
 		"1 failed",
 	)
+}
+
+type failingStart struct {
+	sandbox.Runtime
+	prefix string
+}
+
+func (r failingStart) Start(ctx context.Context, spec sandbox.Spec) error {
+	if strings.HasPrefix(spec.Name, r.prefix) {
+		return errors.New("no address pool left")
+	}
+	return r.Runtime.Start(ctx, spec)
+}
+
+func TestBatchCmd_Run_oneStartFails_runsTheRestAndSavesTheRecord(t *testing.T) {
+	t.Parallel()
+	setup := newCmdTestSetup(t)
+	setup.env.SetNewRunner(func() (*run.Runner, error) {
+		return run.NewRunner(setup.dataDir, setup.store, failingStart{Runtime: setup.rt, prefix: "alpha"}), nil
+	})
+	srcDir := t.TempDir()
+	batchDir := t.TempDir()
+	writeBatchTaskFile(t, batchDir, "alpha", srcDir)
+	writeBatchTaskFile(t, batchDir, "beta", srcDir)
+
+	cmd := &cmdBatch{
+		dir: batchDir,
+		loadConfig: func(string, string) (*task.Config, error) {
+			return &task.Config{Source: task.Source{LocalPath: srcDir}}, nil
+		},
+		ensureRepo: func(_, _, _ string) error { return nil },
+	}
+
+	err := cmd.Run(setup.env)
+
+	assert.ErrVal(t, err).Contains("1 of 2 task(s) did not start").Fatal()
+	assert.Contains(t, setup.stderr.String(), "no address pool left")
+	assert.ContainsAll(t, setup.stdout.String(), "Batch ID:", "Summary: 1 total, 1 completed, 0 failed")
+	records, errRead := batch.ReadRecords(setup.dataDir, "")
+	assert.ErrVal(t, errRead).Nil().Fatal()
+	assert.Len(t, records, 1)
+	assert.Len(t, records[0].Entries, 2)
+	statuses := make(map[string]string)
+	for _, entry := range records[0].Entries {
+		rec := setup.stored(t, entry.WorkspaceID)
+		statuses[rec.Name] = rec.Status
+	}
+	assert.Eq(t, statuses["alpha"], run.StatusPending)
+	assert.Eq(t, statuses["beta"], run.StatusCompleted)
+}
+
+func TestBatchCmd_Run_interrupted_stopsRuns(t *testing.T) {
+	t.Parallel()
+	setup := newCmdTestSetup(t)
+	srcDir := t.TempDir()
+	batchDir := t.TempDir()
+	testutil.WriteBatchTaskFile(t, batchDir, &task.Config{
+		Name:   "alpha",
+		Source: task.Source{LocalPath: srcDir},
+		Agent:  &task.Agent{EnvVars: map[string]string{blockEnv: "1"}},
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	setup.env.SetContext(ctx)
+
+	cmd := &cmdBatch{
+		dir: batchDir,
+		loadConfig: func(string, string) (*task.Config, error) {
+			return &task.Config{Source: task.Source{LocalPath: srcDir}}, nil
+		},
+		ensureRepo: func(_, _, _ string) error { return nil },
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Run(setup.env) }()
+
+	var id, box string
+	for deadline := time.Now().Add(5 * time.Second); id == "" && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		records, err := setup.store.List()
+		assert.ErrVal(t, err).Nil().Fatal()
+		for _, rec := range records {
+			if rec.Status == run.StatusRunning {
+				id, box = rec.ID, rec.Sandbox
+			}
+		}
+	}
+	assert.NotZero(t, id)
+	cancel()
+
+	select {
+	case err := <-done:
+		assert.ErrVal(t, err).NotNil().Fatal()
+	case <-time.After(5 * time.Second):
+		t.Fatal("batch did not return after the interrupt")
+	}
+	rec := setup.stored(t, id)
+	assert.Eq(t, rec.Status, run.StatusStopped)
+	assert.Eq(t, rec.Sandbox, "")
+	_, err := setup.rt.Status(context.Background(), box)
+	assert.ErrVal(t, err).Is(sandbox.ErrNotFound).Fatal()
 }
 
 func TestBatchCmd_Run_DoneTask_KeepsRecordAligned(t *testing.T) {

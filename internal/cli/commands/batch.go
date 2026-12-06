@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/i-zaitsev/dwoe/internal/batch"
 	"github.com/i-zaitsev/dwoe/internal/cli"
@@ -94,10 +95,7 @@ func (c *cmdBatch) Run(e *cli.Env) error {
 	}
 
 	slog.Debug("cli: batch", "phase", "starting tasks")
-	ids, started, err := c.startAll(e, taskFiles)
-	if err != nil {
-		return err
-	}
+	ids, started, notStarted := c.startAll(e, taskFiles)
 
 	slog.Debug("cli: batch saving record", "dataDir", e.DataDir())
 	relPaths := make([]string, len(taskFiles))
@@ -115,7 +113,11 @@ func (c *cmdBatch) Run(e *cli.Env) error {
 
 	e.Print("Batch ID: %s\n", rec.ID)
 
-	return c.waitAll(e, runner, started)
+	errWait := c.waitAll(e, runner, started)
+	if notStarted > 0 {
+		return cmd.ScopedError(c, fmt.Errorf("%d of %d task(s) did not start", notStarted, len(taskFiles)))
+	}
+	return errWait
 }
 
 // resolveBatchRepo ensures that the repo used by each batch task is ready.
@@ -156,26 +158,28 @@ func (c *cmdBatch) resolveBatchRepo(taskFiles []string, dataDir, sourceDir strin
 // Each created workspace is started in a detached mode.
 // The IDs of all tasks are returned in order, including done tasks, so the batch record
 // stays aligned with the task files. The IDs of tasks that were actually started are
-// returned separately.
-func (c *cmdBatch) startAll(e *cli.Env, taskFiles []string) (ids, started []string, err error) {
+// returned separately. A task that fails to start is reported and counted, and the
+// remaining tasks are still started.
+func (c *cmdBatch) startAll(e *cli.Env, taskFiles []string) (ids, started []string, notStarted int) {
 	slog.Debug("cli: batch", "phase", "start-all")
 	for _, tf := range taskFiles {
 		one := &cmdRun{taskPath: tf, detach: true}
-		if errRun := one.Run(e); errRun != nil {
-			if !errors.Is(errRun, run.ErrWorkspaceDone) {
-				return nil, nil, cmd.ScopedError(c, errRun)
-			}
-		} else {
+		errRun := one.Run(e)
+		switch {
+		case errRun == nil:
 			started = append(started, one.createdID)
+		case !errors.Is(errRun, run.ErrWorkspaceDone):
+			notStarted++
+			e.Error("batch: %s: %v\n", tf, errRun)
 		}
 		ids = append(ids, one.createdID)
 	}
-	return ids, started, nil
+	return ids, started, notStarted
 }
 
 // waitAll waits for all tasks to complete.
 // The started tasks are running in detached mode. The waiting function creates a polling goroutine
-// for each task. The goroutine blocks until the task completes.
+// for each task. The goroutine blocks until the task completes. On interrupt, the tasks are stopped.
 func (c *cmdBatch) waitAll(e *cli.Env, runner *run.Runner, ids []string) error {
 	e.Print("\nWaiting for %d workspace(s)...\n", len(ids))
 
@@ -183,14 +187,13 @@ func (c *cmdBatch) waitAll(e *cli.Env, runner *run.Runner, ids []string) error {
 		name   string
 		status string
 	}
-	results := make([]result, len(ids))
+
+	slog.Debug("cli: batch wait all", "total", len(ids))
 
 	var wg sync.WaitGroup
-	slog.Debug("cli: batch wait all", "total", len(ids))
-	for i, id := range ids {
-		wg.Add(1)
-		go func(idx int, id string) {
-			defer wg.Done()
+	results := make([]result, len(ids))
+	for idx, id := range ids {
+		wg.Go(func() {
 			ws, err := runner.Get(id)
 			if err != nil {
 				results[idx] = result{name: id, status: run.StatusFailed}
@@ -201,12 +204,18 @@ func (c *cmdBatch) waitAll(e *cli.Env, runner *run.Runner, ids []string) error {
 			if waitErr != nil || exitCode != 0 {
 				status = run.StatusFailed
 			}
-			if err := runner.Cleanup(context.WithoutCancel(e.Context()), ws.ID); err != nil {
+			bgCtx := context.WithoutCancel(e.Context())
+			if e.Context().Err() != nil {
+				if errStop := runner.Stop(bgCtx, ws.ID, 30*time.Second); errStop != nil {
+					slog.Warn("batch: stop on interrupt", "id", ws.ID, "err", errStop)
+				}
+			}
+			if err := runner.Cleanup(bgCtx, ws.ID); err != nil {
 				slog.Warn("batch: cleanup", "id", ws.ID, "err", err)
 			}
 			results[idx] = result{name: ws.Name, status: status}
 			e.Print("  %-24s %s (exit %d)\n", ws.Name, status, exitCode)
-		}(i, id)
+		})
 	}
 	wg.Wait()
 
