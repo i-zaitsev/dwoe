@@ -1,9 +1,6 @@
 package commands
 
 import (
-	"context"
-	"io"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -88,7 +85,7 @@ func TestRefineCmd_Parse_MissingParent(t *testing.T) {
 	t.Parallel()
 	c := new(cmdRefine)
 	err := c.Parse([]string{"--do", "x"})
-	assert.ErrVal(t, err).As(new(*cmd.ArgMissingError)).Fatal()
+	assert.ErrVal(t, err).As(new(*cmd.ErrArgMissing)).Fatal()
 }
 
 func TestRefineCmd_Parse_MissingDoAndWork(t *testing.T) {
@@ -101,10 +98,10 @@ func TestRefineCmd_Parse_MissingDoAndWork(t *testing.T) {
 
 func TestRefineCmd_Parse_DoAndWorkConflict(t *testing.T) {
 	t.Parallel()
-	cmd := new(cmdRefine)
-	err := cmd.Parse([]string{"--do", "x", "--work", "f.md", "parent-ws"})
-	assert.ErrVal(t, err).NotNil().Fatal()
-	assert.Contains(t, err.Error(), "cannot use both --do and --work")
+	c := new(cmdRefine)
+	err := c.Parse([]string{"--do", "x", "--work", "f.md", "parent-ws"})
+	assert.ErrVal(t, err).As(new(*cmd.ErrArgMutuallyExclusive)).Fatal()
+	assert.Eq(t, err.Error(), "refine: mutually exclusive arguments: --do, --work")
 }
 
 func TestRefineCmd_Parse_UnknownFlag(t *testing.T) {
@@ -116,12 +113,7 @@ func TestRefineCmd_Parse_UnknownFlag(t *testing.T) {
 
 func createCompletedParent(t *testing.T, setup *cmdTestSetup, id string) {
 	t.Helper()
-	dir := t.TempDir()
-	ws := createWorkspace(t, dir, id, "completed", refineNow())
-	if err := os.MkdirAll(filepath.Join(ws.BasePath, "workspace"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	setup.state.Data[id] = ws
+	setup.seed(t, id, "completed", refineNow())
 }
 
 func refineNow() *time.Time {
@@ -135,7 +127,11 @@ func TestRefineCmd_Run_RejectsActive(t *testing.T) {
 		t.Run(status, func(t *testing.T) {
 			t.Parallel()
 			setup := newCmdTestSetup(t)
-			setup.state.Data["ws-1"] = createWorkspace(t, t.TempDir(), "ws-1", status, refineNow())
+			if status == "running" {
+				setup.seedRunning(t, "ws-1", refineNow())
+			} else {
+				setup.seed(t, "ws-1", status, refineNow())
+			}
 			cmd := &cmdRefine{parentNameOrID: "ws-1", do: "extend it"}
 
 			err := cmd.Run(setup.env)
@@ -178,32 +174,36 @@ func TestRefineCmd_Run_Detach(t *testing.T) {
 
 		assert.ErrVal(t, err).Nil().Fatal()
 		assert.ContainsAll(t, setup.stdout.String(), "Refining workspace:")
+		runs, err := setup.env.Viewer().List()
+		assert.ErrVal(t, err).Nil().Fatal()
+		var prompts []string
+		for _, r := range runs {
+			if r.ParentID == "ws-done" {
+				prompts = append(prompts, r.Task.Agent.TaskPrompt)
+			}
+		}
+		assert.NoDiff(t, []string{"do the thing from file"}, prompts)
 	})
 
 	t.Run("creates_new_state_entry", func(t *testing.T) {
 		t.Parallel()
 		setup := newCmdTestSetup(t)
 		createCompletedParent(t, setup, "ws-done")
-		before := len(setup.state.Data)
+		before := setup.count(t)
 		cmd := &cmdRefine{parentNameOrID: "ws-done", do: "extend it", detach: true}
 
 		err := cmd.Run(setup.env)
 
 		assert.ErrVal(t, err).Nil().Fatal()
-		assert.Eq(t, len(setup.state.Data), before+1)
-		assert.Eq(t, setup.state.Data["ws-done"].Status, "completed")
+		assert.Eq(t, setup.count(t), before+1)
+		assert.Eq(t, setup.stored(t, "ws-done").Status, "completed")
 	})
 }
 
 func TestRefineCmd_Run_Attached(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
-	setup.docker.ContainerLogsFn = func(_ context.Context, _ string, _ bool) (io.ReadCloser, error) {
-		return logReader("log-line-1\n<promise>DONE</promise>\n"), nil
-	}
-	setup.docker.WaitContainerFn = func(_ context.Context, _ string) (int, error) {
-		return 0, nil
-	}
+	setup.script = exitWith(0, "log-line-1\n<promise>DONE</promise>\n")
 	createCompletedParent(t, setup, "ws-done")
 	cmd := &cmdRefine{parentNameOrID: "ws-done", do: "extend it"}
 

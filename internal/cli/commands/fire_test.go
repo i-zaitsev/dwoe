@@ -9,8 +9,11 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/i-zaitsev/dwoe/internal/batch"
+	"github.com/i-zaitsev/dwoe/internal/cli"
 	"github.com/i-zaitsev/dwoe/internal/testutil"
 	"github.com/i-zaitsev/pkg/assert"
+	"github.com/i-zaitsev/pkg/cmd"
 )
 
 func TestFireCmd_Parse(t *testing.T) {
@@ -54,13 +57,14 @@ func TestFireCmd_Parse_Provider(t *testing.T) {
 
 func TestFireCmd_Parse_DoAndWorkConflict(t *testing.T) {
 	t.Parallel()
-	cmd := new(cmdFire)
-	assert.ErrVal(t, cmd.Parse([]string{"-r", "/tmp/repo", "--do", "fix", "-w", "task.md"})).NotNil().Fatal()
+	c := new(cmdFire)
+	err := c.Parse([]string{"-r", "/tmp/repo", "--do", "fix", "-w", "task.md"})
+	assert.ErrVal(t, err).As(new(*cmd.ErrArgMutuallyExclusive)).Fatal()
 }
 
 func TestFireCmd_Parse_Errors(t *testing.T) {
 	t.Parallel()
-	checkParseFails(t, new(cmdFire))
+	checkParseFails(t, func() cli.Command { return new(cmdFire) })
 }
 
 func TestFireCmd_Run(t *testing.T) {
@@ -98,6 +102,22 @@ func TestFireCmd_Run(t *testing.T) {
 		cmd := &cmdFire{repo: srcDir, work: workFile, batchID: "test-batch"}
 		assert.ErrVal(t, cmd.Run(setup.env)).Nil().Fatal()
 		assert.ContainsAll(t, setup.stdout.String(), "Started workspace:", "Batch: test-batch")
+	})
+
+	t.Run("with_do_and_batch_names_the_branch_after_the_run", func(t *testing.T) {
+		t.Parallel()
+		setup := newCmdTestSetup(t)
+
+		cmd := &cmdFire{repo: t.TempDir(), do: "just do it", batchID: "test-batch"}
+		assert.ErrVal(t, cmd.Run(setup.env)).Nil().Fatal()
+
+		records, err := setup.store.List()
+		assert.ErrVal(t, err).Nil().Fatal()
+		assert.Len(t, records, 1)
+		rec, err := batch.LoadRecord(setup.dataDir, "test-batch")
+		assert.ErrVal(t, err).Nil().Fatal()
+		assert.Len(t, rec.Entries, 1)
+		assert.Eq(t, rec.Entries[0].Series, records[0].Name)
 	})
 }
 
@@ -152,4 +172,19 @@ func TestFireCmd_IsRepoURL(t *testing.T) {
 			assert.Eq(t, isRepoURL(tc.input), tc.want)
 		})
 	}
+}
+
+func TestFireCmd_Run_relativeRepo_batchRecordsAbsoluteSource(t *testing.T) {
+	setup := newCmdTestSetup(t)
+	parent := t.TempDir()
+	testutil.MkdirAll(t, filepath.Join(parent, "repo"))
+	t.Chdir(parent)
+
+	cmd := &cmdFire{repo: "./repo", do: "just do it", batchID: "test-batch"}
+	assert.ErrVal(t, cmd.Run(setup.env)).Nil().Fatal()
+
+	rec, err := batch.LoadRecord(setup.dataDir, "test-batch")
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.True(t, filepath.IsAbs(rec.SourceDir))
+	assert.Eq(t, filepath.Base(rec.SourceDir), "repo")
 }

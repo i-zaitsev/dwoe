@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
-	"github.com/i-zaitsev/dwoe/internal/workspace"
+	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/pkg/assert"
 	"github.com/i-zaitsev/pkg/cmd"
 )
@@ -42,7 +42,7 @@ func TestListCmd_Parse_InvalidFormat(t *testing.T) {
 	t.Parallel()
 	c := new(cmdList)
 	err := c.Parse([]string{"-format", "xml"})
-	assert.ErrVal(t, err).As(new(*cmd.ArgInvalidError)).Fatal()
+	assert.ErrVal(t, err).As(new(*cmd.ErrArgInvalid)).Fatal()
 }
 
 func TestListCmd_Run_Table(t *testing.T) {
@@ -94,7 +94,7 @@ func TestListCmd_Run_JSON(t *testing.T) {
 			cmd := &cmdList{format: "json"}
 			assert.ErrVal(t, cmd.Run(setup.env)).Nil().Fatal()
 
-			var wss []*workspace.Workspace
+			var wss []*run.Run
 			buf := strings.NewReader(setup.stdout.String())
 			dec := json.NewDecoder(buf)
 			assert.ErrVal(t, dec.Decode(&wss)).Nil().Fatal()
@@ -127,19 +127,19 @@ func newListTestSetup(t *testing.T, empty bool) *cmdTestSetup {
 	plusHour := now.Add(time.Hour)
 	plusDay := now.Add(24 * time.Hour)
 
-	dir := t.TempDir()
+	setup.seed(t, "ws-1", "running", &now)
 
-	setup.state.Data["ws-1"] = createWorkspace(t, dir, "ws-1", "running", &now)
-
-	setup.state.Data["ws-2"] = createWorkspace(t, dir, "ws-2", "stopped", &now)
-	setup.state.Data["ws-2"].StartedAt = &now
-	setup.state.Data["ws-2"].FinishedAt = &plusHour
+	ws2 := setup.seed(t, "ws-2", "stopped", &now)
+	ws2.StartedAt = &now
+	ws2.FinishedAt = &plusHour
+	setup.save(t, ws2)
 
 	exitCode := 1
-	setup.state.Data["ws-3"] = createWorkspace(t, dir, "ws-3", "failed", &now)
-	setup.state.Data["ws-3"].StartedAt = &plusHour
-	setup.state.Data["ws-3"].FinishedAt = &plusDay
-	setup.state.Data["ws-3"].ExitCode = &exitCode
+	ws3 := setup.seed(t, "ws-3", "failed", &now)
+	ws3.StartedAt = &plusHour
+	ws3.FinishedAt = &plusDay
+	ws3.ExitCode = &exitCode
+	setup.save(t, ws3)
 
 	return setup
 }

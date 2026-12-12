@@ -9,4 +9,6 @@ type NetworkConfig struct {
 	Name    string
 	Subnet  string
 	Gateway string
+	// Internal is set when the network has no route outside.
+	Internal bool
 }

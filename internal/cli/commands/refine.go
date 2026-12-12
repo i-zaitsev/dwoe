@@ -1,7 +1,10 @@
 package commands
 
 import (
+	"errors"
+	"fmt"
 	"log/slog"
+	"os"
 
 	"github.com/i-zaitsev/dwoe/internal/cli"
 	"github.com/i-zaitsev/pkg/cmd"
@@ -30,17 +33,17 @@ func (c *cmdRefine) Parse(args []string) error {
 	fs.BoolVar(&c.detach, "D", false, "start and return immediately")
 	err := fs.Parse(args)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	if c.do != "" && c.work != "" {
-		return cmd.Errorf(c, "cannot use both --do and --work")
+		return cmd.ScopedError(c, cmd.ArgMutuallyExclusive("--do", "--work"))
 	}
 	if fs.NArg() == 0 {
-		return cmd.Errorf(c, "%w", &cmd.ArgMissingError{Name: "parent workspace"})
+		return cmd.ScopedError(c, cmd.ArgMissing("parent workspace"))
 	}
 	c.parentNameOrID = fs.Arg(0)
 	if c.do == "" && c.work == "" {
-		return cmd.Errorf(c, "either --do or --work is required")
+		return cmd.ScopedError(c, errors.New("either --do or --work is required"))
 	}
 	return nil
 }
@@ -52,24 +55,28 @@ func (c *cmdRefine) Run(e *cli.Env) error {
 	if c.work != "" {
 		resolved, err := resolveWork(c.work)
 		if err != nil {
-			return cmd.Errorf(c, "%w", err)
+			return cmd.ScopedError(c, err)
 		}
-		prompt = resolved
+		content, err := os.ReadFile(resolved)
+		if err != nil {
+			return cmd.ScopedError(c, fmt.Errorf("work path: %w", err))
+		}
+		prompt = string(content)
 	}
 
-	manager, err := e.Manager()
+	runner, err := e.Runner()
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
-	}
-
-	child, err := manager.Refine(c.parentNameOrID, prompt, c.name)
-	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
 	ctx := e.Context()
-	if err := manager.Start(ctx, child.ID); err != nil {
-		return cmd.Errorf(c, "%w", err)
+	child, err := runner.Refine(ctx, c.parentNameOrID, prompt, c.name)
+	if err != nil {
+		return cmd.ScopedError(c, err)
+	}
+
+	if err := runner.Start(ctx, child.ID); err != nil {
+		return cmd.ScopedError(c, err)
 	}
 
 	e.Print("Refining workspace: %s\n", child.Name)
@@ -83,8 +90,8 @@ func (c *cmdRefine) Run(e *cli.Env) error {
 		return nil
 	}
 
-	if err := runAttached(e, manager, child.ID, child.Name); err != nil {
-		return cmd.Errorf(c, "%w", err)
+	if err := runAttached(e, runner, child.ID, child.Name); err != nil {
+		return cmd.ScopedError(c, err)
 	}
 	return nil
 }

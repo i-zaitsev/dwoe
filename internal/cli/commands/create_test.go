@@ -8,8 +8,9 @@ import (
 	"os"
 	"testing"
 
+	"github.com/i-zaitsev/dwoe/internal/cli"
+	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/dwoe/internal/testutil"
-	"github.com/i-zaitsev/dwoe/internal/workspace"
 	"github.com/i-zaitsev/pkg/assert"
 )
 
@@ -23,7 +24,7 @@ func TestCreateCmd_Parse(t *testing.T) {
 
 func TestCreateCmd_Parse_Errors(t *testing.T) {
 	t.Parallel()
-	checkParseFails(t, new(cmdCreate))
+	checkParseFails(t, func() cli.Command { return new(cmdCreate) })
 }
 
 func TestCreateCmd_Run(t *testing.T) {
@@ -43,11 +44,11 @@ func TestCreateCmd_Run_SkipIfDone(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
 
-	taskFile := createDoneWorkspaceTask(t, setup)
+	taskFile := createDoneWorkspaceTask(t, setup, t.TempDir())
 	cmd := &cmdCreate{taskPath: taskFile}
 	err := cmd.Run(setup.env)
 
-	assert.ErrVal(t, err).Is(workspace.ErrWorkspaceDone).Fatal()
+	assert.ErrVal(t, err).Is(run.ErrWorkspaceDone).Fatal()
 	assert.Contains(t, setup.stdout.String(), "Workspace already done")
 }
 

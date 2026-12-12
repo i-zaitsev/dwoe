@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/i-zaitsev/dwoe/internal/state"
+	"github.com/i-zaitsev/dwoe/internal/cli"
+	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/pkg/assert"
 )
 
@@ -21,17 +22,14 @@ func TestInspectCmd_Parse(t *testing.T) {
 
 func TestInspectCmd_Parse_Errors(t *testing.T) {
 	t.Parallel()
-	checkParseFails(t, new(cmdInspect))
+	checkParseFails(t, func() cli.Command { return new(cmdInspect) })
 }
 
 func TestInspectCmd_Run(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
 	now := time.Date(2001, time.January, 1, 0, 0, 0, 0, time.UTC)
-	ws := createWorkspace(t, t.TempDir(), "ws-1", "running", &now)
-	ws.ContainerIDs = map[string]string{"agent": "ctr-agent-1", "proxy": "ctr-proxy-1"}
-	ws.NetworkID = "net-abc"
-	setup.state.Data["ws-1"] = ws
+	setup.seedRunning(t, "ws-1", &now)
 	cmd := &cmdInspect{nameOrID: "ws-1"}
 
 	err := cmd.Run(setup.env)
@@ -42,9 +40,7 @@ func TestInspectCmd_Run(t *testing.T) {
 		"ID:         ws-1",
 		"Status:     running",
 		"BasePath:",
-		"Agent:      ctr-agent-1",
-		"Proxy:      ctr-proxy-1",
-		"NetworkID:  net-abc",
+		"Sandbox:    box-ws-1",
 		"Created:    2001-01-01 00:00:00",
 	)
 }
@@ -53,9 +49,9 @@ func TestInspectCmd_Run_ParentID(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
 	now := time.Date(2001, time.January, 1, 0, 0, 0, 0, time.UTC)
-	ws := createWorkspace(t, t.TempDir(), "ws-child", "completed", &now)
+	ws := setup.seed(t, "ws-child", "completed", &now)
 	ws.ParentID = "parent-xyz"
-	setup.state.Data["ws-child"] = ws
+	setup.save(t, ws)
 	cmd := &cmdInspect{nameOrID: "ws-child"}
 
 	err := cmd.Run(setup.env)
@@ -64,22 +60,17 @@ func TestInspectCmd_Run_ParentID(t *testing.T) {
 	assert.Contains(t, setup.stdout.String(), "Parent:     parent-xyz")
 }
 
-func TestInspectCmd_Run_NilContainerIDs(t *testing.T) {
+func TestInspectCmd_Run_NoSandbox(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
 	now := time.Date(2001, time.January, 1, 0, 0, 0, 0, time.UTC)
-	ws := createWorkspace(t, t.TempDir(), "ws-cleanup", "completed", &now)
-	ws.ContainerIDs = nil
-	setup.state.Data["ws-cleanup"] = ws
+	setup.seed(t, "ws-cleanup", "completed", &now)
 	cmd := &cmdInspect{nameOrID: "ws-cleanup"}
 
 	err := cmd.Run(setup.env)
 
 	assert.ErrVal(t, err).Nil().Fatal()
-	assert.ContainsAll(t, setup.stdout.String(),
-		"Agent:      (none)",
-		"Proxy:      (none)",
-	)
+	assert.Contains(t, setup.stdout.String(), "Sandbox:    (none)")
 }
 
 func TestInspectCmd_Run_NotFound(t *testing.T) {
@@ -89,30 +80,28 @@ func TestInspectCmd_Run_NotFound(t *testing.T) {
 
 	err := cmd.Run(setup.env)
 
-	assert.ErrVal(t, err).As(new(*state.NotFoundError)).Fatal()
+	assert.ErrVal(t, err).As(new(*run.NotFoundError)).Fatal()
 }
 
 func TestInspectCmd_Run_AmbiguousPrefix(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
 	now := time.Date(2001, time.January, 1, 0, 0, 0, 0, time.UTC)
-	dir := t.TempDir()
-	setup.state.Data["abc-111"] = createWorkspace(t, dir, "abc-111", "running", &now)
-	setup.state.Data["abc-222"] = createWorkspace(t, dir, "abc-222", "stopped", &now)
+	setup.seed(t, "abc-111", "running", &now)
+	setup.seed(t, "abc-222", "stopped", &now)
 	cmd := &cmdInspect{nameOrID: "abc"}
 
 	err := cmd.Run(setup.env)
 
-	assert.ErrVal(t, err).As(new(*state.AmbiguousMatchError)).Fatal()
+	assert.ErrVal(t, err).As(new(*run.AmbiguousMatchError)).Fatal()
 }
 
 func TestInspectCmd_Run_UniquePrefix(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
 	now := time.Date(2001, time.January, 1, 0, 0, 0, 0, time.UTC)
-	dir := t.TempDir()
-	setup.state.Data["abc-111"] = createWorkspace(t, dir, "abc-111", "running", &now)
-	setup.state.Data["xyz-999"] = createWorkspace(t, dir, "xyz-999", "stopped", &now)
+	setup.seed(t, "abc-111", "running", &now)
+	setup.seed(t, "xyz-999", "stopped", &now)
 	cmd := &cmdInspect{nameOrID: "abc"}
 
 	err := cmd.Run(setup.env)

@@ -5,13 +5,17 @@
 package batch
 
 import (
+	"encoding/json"
+	"fmt"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/i-zaitsev/pkg/assert"
 )
 
-func TestBatch_BranchName(t *testing.T) {
+func TestBatch_SeriesName(t *testing.T) {
 	t.Parallel()
 	testCases := []struct {
 		want, taskFile string
@@ -25,11 +29,31 @@ func TestBatch_BranchName(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()
-			got := BranchName(tc.taskFile)
+			got := SeriesName(tc.taskFile)
 			if diff := cmp.Diff(tc.want, got); diff != "" {
-				t.Errorf("BranchName() mismatch (-want +got):\n%s", diff)
+				t.Errorf("SeriesName() mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+func TestNewRecord(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 3, 3, 12, 0, 0, 0, time.FixedZone("CET", 3600))
+
+	rec := NewRecord("batch-1", at, "/src", []string{"a/task.yaml", "b.yaml"}, []string{"ws-1", "ws-2"})
+
+	want := &Record{
+		ID:        "batch-1",
+		SourceDir: "/src",
+		CreatedAt: "2026-03-03T11:00:00Z",
+		Entries: []Entry{
+			{TaskFile: "a/task.yaml", WorkspaceID: "ws-1", Series: "a/task"},
+			{TaskFile: "b.yaml", WorkspaceID: "ws-2", Series: "b"},
+		},
+	}
+	if diff := cmp.Diff(want, rec); diff != "" {
+		t.Errorf("record mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -80,7 +104,7 @@ func TestLoadOrCreate(t *testing.T) {
 	id := "test-batch-id"
 
 	t.Run("creates_when_missing", func(t *testing.T) {
-		rec, err := LoadOrCreate(dir, id, "/some/repo")
+		rec, err := LoadOrCreate(dir, id, "/some/repo", time.Now())
 		assert.ErrVal(t, err).Nil().Fatal()
 		assert.Eq(t, id, rec.ID)
 		assert.Eq(t, rec.SourceDir, "/some/repo")
@@ -88,11 +112,11 @@ func TestLoadOrCreate(t *testing.T) {
 	})
 
 	t.Run("loads_existing", func(t *testing.T) {
-		rec, _ := LoadOrCreate(dir, id, "/some/repo")
+		rec, _ := LoadOrCreate(dir, id, "/some/repo", time.Now())
 		rec.Entries = append(rec.Entries, Entry{WorkspaceID: "ws-1"})
 		assert.ErrVal(t, SaveRecord(dir, rec)).Nil().Fatal()
 
-		loaded, err := LoadOrCreate(dir, id, "/some/repo")
+		loaded, err := LoadOrCreate(dir, id, "/some/repo", time.Now())
 		assert.ErrVal(t, err).Nil().Fatal()
 		assert.Eq(t, len(loaded.Entries), 1)
 	})
@@ -123,4 +147,64 @@ func TestBatch_ReadRecords(t *testing.T) {
 	recs, err := ReadRecords("testdata", "batches_many")
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Eq(t, 3, len(recs))
+}
+
+func TestAddEntry_concurrent_keepsAllEntries(t *testing.T) {
+	t.Parallel()
+	dataDir := t.TempDir()
+	const total = 24
+
+	var wg sync.WaitGroup
+	errs := make([]error, total)
+	for i := range total {
+		wg.Go(func() {
+			errs[i] = AddEntry(dataDir, "batch-1", "/src", time.Now(), Entry{WorkspaceID: fmt.Sprintf("ws-%02d", i)})
+		})
+	}
+	wg.Wait()
+
+	for _, err := range errs {
+		assert.ErrVal(t, err).Nil().Fatal()
+	}
+	rec, err := LoadRecord(dataDir, "batch-1")
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Eq(t, rec.SourceDir, "/src")
+	seen := make(map[string]bool)
+	for _, entry := range rec.Entries {
+		seen[entry.WorkspaceID] = true
+	}
+	assert.Eq(t, len(seen), total)
+}
+
+func TestEntry_Name(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		entry Entry
+		want  string
+	}{
+		{"series", Entry{Series: "task-a"}, "task-a"},
+		{"branch_of_an_older_record", Entry{Branch: "agent/a"}, "agent/a"},
+		{"series_wins", Entry{Series: "task-a", Branch: "agent/a"}, "task-a"},
+		{"neither", Entry{}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Eq(t, tt.entry.Name(), tt.want)
+		})
+	}
+}
+
+func TestEntry_json_keepsBothKeys(t *testing.T) {
+	t.Parallel()
+
+	var old Record
+	err := json.Unmarshal([]byte(`{"id":"b1","entries":[{"workspace_id":"ws-1","branch":"agent/a"}]}`), &old)
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Eq(t, old.Entries[0].Name(), "agent/a")
+
+	data, err := json.Marshal(Entry{WorkspaceID: "ws-2", Series: "task-b"})
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Eq(t, string(data), `{"task_file":"","workspace_id":"ws-2","series":"task-b"}`)
 }

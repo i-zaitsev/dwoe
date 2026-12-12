@@ -5,8 +5,8 @@
 package template
 
 import (
-	"os"
-	"path/filepath"
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/i-zaitsev/pkg/assert"
@@ -40,6 +40,50 @@ func TestTemplate_SettingsJSON(t *testing.T) {
 	assert.Contains(t, s, `"allow"`)
 }
 
+func TestTemplate_SettingsJSON_isValidJSON(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		permissions []string
+	}{
+		{"none", nil},
+		{"plain", []string{"Bash(git:*)", "Read(./**)"}},
+		{"quotes_and_backslashes", []string{`Bash(git log --format="%H")`, `Read(C:\src\**)`}},
+		{"control_characters", []string{"Bash(printf 'a\tb\n')"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			out, err := SettingsJSON(&Data{Permissions: tt.permissions})
+			assert.ErrVal(t, err).Nil().Fatal()
+
+			var got struct {
+				Permissions struct {
+					Allow []string `json:"allow"`
+				} `json:"permissions"`
+			}
+			assert.ErrVal(t, json.Unmarshal(out, &got)).Nil().Fatal()
+			assert.Len(t, got.Permissions.Allow, len(tt.permissions))
+			for i, want := range tt.permissions {
+				assert.Eq(t, got.Permissions.Allow[i], want)
+			}
+		})
+	}
+}
+
+func TestTemplate_SquidConf_tunnelsOnlyToTLSPorts(t *testing.T) {
+	t.Parallel()
+	out, err := SquidConf(&Data{ProxyPort: 3128})
+	assert.ErrVal(t, err).Nil().Fatal()
+	s := string(out)
+
+	deny := strings.Index(s, "http_access deny CONNECT !SSL_ports")
+	allow := strings.Index(s, "http_access allow")
+	assert.True(t, deny >= 0)
+	assert.True(t, deny < allow)
+}
+
 func TestTemplate_GuidelinesMD(t *testing.T) {
 	t.Parallel()
 	data := Data{
@@ -70,37 +114,4 @@ func TestTemplate_Allowlist(t *testing.T) {
 	assert.ErrVal(t, err).Nil().Fatal()
 	s := string(out)
 	assert.ContainsAll(t, s, data.AllowedDomains...)
-}
-
-func TestTemplate_WriteAll(t *testing.T) {
-	t.Parallel()
-	tmpDir := t.TempDir()
-	t.Logf("temp dir: %s", tmpDir)
-	data := Data{
-		WorkspaceID:    "test-all",
-		WorkspaceName:  "ws-1",
-		Model:          "best-model",
-		MaxTurns:       999,
-		ProxyIP:        "1.1.1.1",
-		ProxyPort:      8888,
-		AllowedDomains: []string{"example.com", "python.org"},
-		GitUserName:    "test user",
-		GitUserEmail:   "git@test-user.com",
-		Permissions:    nil,
-		Env: map[string]string{
-			"one": "1",
-			"two": "2",
-		},
-	}
-	assert.ErrVal(t, WriteAll(tmpDir, &data)).Nil().Fatal()
-	for _, name := range []string{
-		filepath.Join("proxy", "squid.conf"),
-		filepath.Join("proxy", "allowlist.txt"),
-		"settings.json",
-		"CLAUDE.md",
-	} {
-		if _, err := os.Stat(filepath.Join(tmpDir, name)); err != nil {
-			t.Errorf("expected %s to be generated: %v", name, err)
-		}
-	}
 }

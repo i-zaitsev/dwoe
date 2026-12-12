@@ -5,10 +5,12 @@
 package commands
 
 import (
+	"fmt"
 	"log/slog"
 
 	"github.com/i-zaitsev/dwoe/internal/cli"
-	"github.com/i-zaitsev/dwoe/internal/workspace"
+	"github.com/i-zaitsev/dwoe/internal/run"
+	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/pkg/cmd"
 )
 
@@ -27,13 +29,13 @@ func (c *cmdCreate) Args() string { return "<task.yaml>" }
 
 // Parse expects the arguments for the subcommand.
 // The subcommand requires a task file as the first argument.
-// Optional argument overrides the workspace name from the task file.
+// The optional --name flag overrides the workspace name from the task file.
 func (c *cmdCreate) Parse(args []string) error {
 	fs := cmd.NewFlagSet(c)
 	fs.StringVar(&c.name, "name", "", "override workspace name")
 	err := fs.Parse(args)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	c.taskPath, err = cmd.RequiredArg(c, fs, "task file")
 	if err != nil {
@@ -42,32 +44,32 @@ func (c *cmdCreate) Parse(args []string) error {
 	return nil
 }
 
-// Run creates a new workspace.
+// Run creates or resumes the workspace from the task config.
 // It starts in the pending state.
 func (c *cmdCreate) Run(e *cli.Env) error {
 	slog.Info("cli: create", "taskPath", c.taskPath, "name", c.name)
 
-	taskCfg, err := loadTaskConfig(c.taskPath, e.DataDir())
+	taskCfg, err := loadTaskConfig(c.taskPath, e.DataDir(), task.WithProvider(e.Provider()))
 	if err != nil {
-		return cmd.Errorf(c, "load config: %w", err)
+		return cmd.ScopedError(c, fmt.Errorf("load config: %w", err))
 	}
 	applyTaskOverrides(e, taskCfg, c.name)
 
-	manager, err := e.Manager()
+	runner, err := e.Runner()
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
-	ws, err := manager.FindOrCreate(e.Context(), taskCfg)
+	ws, err := runner.FindOrCreate(e.Context(), taskCfg)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	if ws.Done {
 		e.Print("Workspace already done: %s\n", ws.Name)
 		e.Print("- ID: %s\n", ws.ID)
 		e.Print("- Path: %s\n", ws.BasePath)
-		e.Print("Delete the sentinel file to force resume:\n%s/.dwoe-done\n", ws.BasePath)
-		return workspace.ErrWorkspaceDone
+		e.Print("Delete the sentinel file to force resume:\n%s\n", ws.Dir().DoneFile())
+		return run.ErrWorkspaceDone
 	}
 
 	var verb string

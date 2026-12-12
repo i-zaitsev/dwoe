@@ -15,8 +15,8 @@ import (
 
 	"github.com/i-zaitsev/dwoe/internal/batch"
 	"github.com/i-zaitsev/dwoe/internal/cli"
-	"github.com/i-zaitsev/dwoe/internal/config"
-	"github.com/i-zaitsev/dwoe/internal/config/provider"
+	"github.com/i-zaitsev/dwoe/internal/task"
+	"github.com/i-zaitsev/dwoe/internal/task/provider"
 	"github.com/i-zaitsev/pkg/cmd"
 )
 
@@ -26,7 +26,7 @@ type cmdFire struct {
 	work     string // path to a file or directory with instructions (like task.yaml but any format)
 	do       string // inline task prompt (alternative to --work)
 	model    string // quick config: model to use
-	provider string // agent provider (anthropic, openai)
+	provider string // agent provider (anthropic, openai, noop)
 	batchID  string // optional batch group ID
 }
 
@@ -47,18 +47,18 @@ func (c *cmdFire) Parse(args []string) error {
 	fs.StringVar(&c.do, "do", "", "inline task prompt")
 	fs.StringVar(&c.model, "model", "", "model to use")
 	fs.StringVar(&c.model, "m", "", "model to use")
-	fs.StringVar(&c.provider, "provider", "", "agent provider (anthropic, openai)")
+	fs.StringVar(&c.provider, "provider", "", "agent provider (anthropic, openai, noop)")
 	fs.StringVar(&c.batchID, "batch", "", "batch group ID")
 	fs.StringVar(&c.batchID, "b", "", "batch group ID")
 	err := fs.Parse(args)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	if c.repo == "" {
-		return cmd.Errorf(c, "%w", &cmd.ArgMissingError{Name: "repo"})
+		return cmd.ScopedError(c, cmd.ArgMissing("--repo"))
 	}
 	if c.do != "" && c.work != "" {
-		return cmd.Errorf(c, "cannot use both --do and --work")
+		return cmd.ScopedError(c, cmd.ArgMutuallyExclusive("--do", "--work"))
 	}
 	return nil
 }
@@ -67,18 +67,21 @@ func (c *cmdFire) Run(e *cli.Env) error {
 	slog.Info("cli: fire", "repo", c.repo, "work", c.work, "model", c.model)
 
 	ctx := e.Context()
-	global, err := config.LoadGlobalConfig(e.DataDir())
+	global, err := task.LoadGlobal(e.DataDir())
 	if err != nil {
-		return cmd.Errorf(c, "load global config: %w", err)
+		return cmd.ScopedError(c, fmt.Errorf("load global config: %w", err))
 	}
 
+	if c.provider == "" {
+		c.provider = e.Provider()
+	}
 	providerName, err := provider.ParseName(c.provider)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
-	seed := &config.Task{
-		Agent: &config.Agent{
+	seed := &task.Config{
+		Agent: &task.Agent{
 			Provider: provider.Provider{Name: providerName, Model: c.model},
 		},
 	}
@@ -88,7 +91,7 @@ func (c *cmdFire) Run(e *cli.Env) error {
 	} else if c.work != "" {
 		promptFile, err := resolveWork(c.work)
 		if err != nil {
-			return cmd.Errorf(c, "%w", err)
+			return cmd.ScopedError(c, err)
 		}
 		seed.Source.PromptFile = promptFile
 	}
@@ -98,13 +101,13 @@ func (c *cmdFire) Run(e *cli.Env) error {
 	} else {
 		abs, errAbs := filepath.Abs(c.repo)
 		if errAbs != nil {
-			return cmd.Errorf(c, "resolve repo path: %w", errAbs)
+			return cmd.ScopedError(c, fmt.Errorf("resolve repo path: %w", errAbs))
 		}
 		seed.Source.LocalPath = abs
 	}
 
 	if name, email := gitIdentity(); name != "" || email != "" {
-		seed.Git = &config.GitUser{Name: name, Email: email}
+		seed.Git = &task.GitUser{Name: name, Email: email}
 	}
 
 	if e.NoProxy() {
@@ -113,36 +116,37 @@ func (c *cmdFire) Run(e *cli.Env) error {
 	if e.TaskName() != "" {
 		seed.Name = e.TaskName()
 	}
-	task := config.NewTaskFrom(seed, global)
+	cfg := task.NewFrom(seed, global)
 
-	manager, err := e.Manager()
+	runner, err := e.Runner()
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
-	ws, err := manager.Create(task)
+	ws, err := runner.Create(cfg)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
-	if err := manager.Start(ctx, ws.ID); err != nil {
-		return cmd.Errorf(c, "%w", err)
+	if err := runner.Start(ctx, ws.ID); err != nil {
+		return cmd.ScopedError(c, err)
 	}
 
 	e.Print("Started workspace: %s\n", ws.Name)
 	e.Print("- ID: %s\n", ws.ID)
 
 	if c.batchID != "" {
-		rec, errBatch := batch.LoadOrCreate(e.DataDir(), c.batchID, c.repo)
-		if errBatch != nil {
-			return cmd.Errorf(c, "%w", errBatch)
+		source := c.repo
+		if cfg.Source.LocalPath != "" {
+			source = cfg.Source.LocalPath
 		}
-		rec.Entries = append(rec.Entries, batch.Entry{
-			WorkspaceID: ws.ID,
-			Branch:      batch.BranchName(filepath.Base(c.work)),
-		})
-		if errSave := batch.SaveRecord(e.DataDir(), rec); errSave != nil {
-			return cmd.Errorf(c, "%w", errSave)
+		series := ws.Name
+		if c.work != "" {
+			series = batch.SeriesName(filepath.Base(c.work))
+		}
+		entry := batch.Entry{WorkspaceID: ws.ID, Series: series}
+		if errBatch := batch.AddEntry(e.DataDir(), c.batchID, source, e.Now(), entry); errBatch != nil {
+			return cmd.ScopedError(c, errBatch)
 		}
 		e.Print("- Batch: %s\n", c.batchID)
 	}

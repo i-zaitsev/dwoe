@@ -21,11 +21,14 @@ type Resources struct {
 type ContainerConfig struct {
 	Image      string
 	Name       string
+	Command    []string
 	Env        []string
 	Mounts     []Mount
 	NetworkID  string
 	Resources  Resources
 	WorkingDir string
+	// ExtraNetworks are the networks the container joins in addition to NetworkID.
+	ExtraNetworks []string
 }
 
 // ContainerInfo holds a subset of container inspection data.
@@ -35,4 +38,5 @@ type ContainerInfo struct {
 	Image    string
 	Status   string
 	ExitCode int
+	Mounts   []Mount
 }

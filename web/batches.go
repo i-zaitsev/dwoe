@@ -9,31 +9,32 @@ import (
 	"time"
 
 	"github.com/i-zaitsev/dwoe/internal/batch"
+	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/dwoe/internal/workspace"
 	"github.com/i-zaitsev/dwoe/pkg/hio/data"
 )
 
-// batchModel reads batches from the workspace manager.
+// batchModel reads batches from the view of runs.
 type batchModel struct {
-	mgr *workspace.Manager
+	view *run.Viewer
 }
 
 func (m *batchModel) List() ([]data.Batch, error) {
-	records, err := m.mgr.BatchRecords()
+	records, err := m.view.BatchRecords()
 	if err != nil {
 		return nil, err
 	}
 
 	batches := make([]data.Batch, 0, len(records))
 	for _, rec := range records {
-		batches = append(batches, summarizeBatch(rec, m.mgr.Get))
+		batches = append(batches, summarizeBatch(rec, m.view.Get))
 	}
 
 	return batches, nil
 }
 
 func (m *batchModel) Get(id string) (data.Batch, error) {
-	records, err := m.mgr.BatchRecords()
+	records, err := m.view.BatchRecords()
 	if err != nil {
 		return data.Batch{}, err
 	}
@@ -42,8 +43,8 @@ func (m *batchModel) Get(id string) (data.Batch, error) {
 		if rec.ID != id {
 			continue
 		}
-		b := summarizeBatch(rec, m.mgr.Get)
-		b.Changes = batchChanges(rec, m.mgr.Get, m.mgr.Diff)
+		b := summarizeBatch(rec, m.view.Get)
+		b.Changes = batchChanges(rec, m.view.Get, m.view.Diff)
 		return b, nil
 	}
 
@@ -67,7 +68,7 @@ func batchIndex(records []*batch.Record) map[string]batchRef {
 	return index
 }
 
-type lookupFunc func(id string) (*workspace.Workspace, error)
+type lookupFunc func(id string) (*run.Run, error)
 
 // summarizeBatch collects the summary of a batch record.
 // The start time is the earliest start of its workspaces, and the finish time is the latest finish.

@@ -30,7 +30,7 @@ func (c *cmdStart) Parse(args []string) error {
 	fs := cmd.NewFlagSet(c)
 	err := fs.Parse(args)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	c.nameOrID, err = cmd.RequiredArg(c, fs, "name or id")
 	if err != nil {
@@ -43,12 +43,12 @@ func (c *cmdStart) Parse(args []string) error {
 func (c *cmdStart) Run(e *cli.Env) error {
 	slog.Info("cli: start", "nameOrID", c.nameOrID)
 
-	manager, ws, err := resolveWorkspace(c, e, c.nameOrID)
+	runner, ws, err := resolveRun(c, e, c.nameOrID)
 	if err != nil {
 		return err
 	}
 
-	if err := manager.Start(e.Context(), ws.ID); err != nil {
+	if err := runner.Start(e.Context(), ws.ID); err != nil {
 		return err
 	}
 

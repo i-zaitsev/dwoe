@@ -2,9 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Package docker provides a simple wrapper around the Docker API client to manage containers and networks.
-// The wrapper implements the workspace.DockerClient contract, which helps to decouple the specific implementation
-// from the subcommands logic and adds some convenience methods on top of the moby client methods.
+// Package docker provides a simple wrapper around the Docker API client to manage containers and networks,
+// and a sandbox runtime built on top of it. The rest of the application depends on the sandbox.Runtime contract
+// and never on this package, apart from the place where the runtime is created.
+//
 // This package should stay light-weight and avoid getting too generic and only focus on the subset of Docker API
 // necessary to run and manage tasks.
 package docker
@@ -90,6 +91,7 @@ func (c *Client) CreateContainer(ctx context.Context, cfg *ContainerConfig) (str
 		Name: cfg.Name,
 		Config: &container.Config{
 			Image:      cfg.Image,
+			Cmd:        cfg.Command,
 			Env:        cfg.Env,
 			WorkingDir: cfg.WorkingDir,
 		},
@@ -113,6 +115,14 @@ func (c *Client) CreateContainer(ctx context.Context, cfg *ContainerConfig) (str
 	res, err := c.cli.ContainerCreate(ctx, opts)
 	if err != nil {
 		return "", err
+	}
+
+	for _, networkID := range cfg.ExtraNetworks {
+		_, err = c.cli.NetworkConnect(ctx, networkID, client.NetworkConnectOptions{Container: res.ID})
+		if err != nil {
+			_, _ = c.cli.ContainerRemove(context.WithoutCancel(ctx), res.ID, client.ContainerRemoveOptions{Force: true})
+			return "", fmt.Errorf("connect %s to %s: %w", cfg.Name, networkID, err)
+		}
 	}
 
 	return res.ID, nil
@@ -210,21 +220,29 @@ func (c *Client) InspectContainer(ctx context.Context, containerID string) (Cont
 		return ContainerInfo{}, err
 	}
 
+	mounts := make([]Mount, 0, len(res.Container.Mounts))
+	for _, m := range res.Container.Mounts {
+		mounts = append(mounts, Mount{Source: m.Source, Target: m.Destination, ReadOnly: !m.RW})
+	}
+
 	return ContainerInfo{
 		ID:       res.Container.ID,
 		Name:     res.Container.Name,
 		Image:    res.Container.Image,
 		Status:   string(res.Container.State.Status),
 		ExitCode: res.Container.State.ExitCode,
+		Mounts:   mounts,
 	}, nil
 }
 
-// CreateNetwork creates a bridge network. If a network with the same name already exists, its ID is returned.
+// CreateNetwork creates a bridge network. If a network with the same name already exists, its ID is returned,
+// unless cfg asks for an internal network and the existing one is not internal.
 func (c *Client) CreateNetwork(ctx context.Context, cfg *NetworkConfig) (string, error) {
 	slog.Info("docker: create-network", "name", cfg.Name, "subnet", cfg.Subnet)
 
 	opts := client.NetworkCreateOptions{
-		Driver: "bridge",
+		Driver:   "bridge",
+		Internal: cfg.Internal,
 	}
 
 	if cfg.Subnet != "" {
@@ -246,12 +264,25 @@ func (c *Client) CreateNetwork(ctx context.Context, cfg *NetworkConfig) (string,
 	resp, err := c.cli.NetworkCreate(ctx, cfg.Name, opts)
 	if err != nil {
 		if strings.Contains(err.Error(), "already exists") {
-			return c.GetNetworkID(ctx, cfg.Name)
+			return c.existingNetwork(ctx, cfg)
 		}
 		return "", err
 	}
 
 	return resp.ID, nil
+}
+
+// existingNetwork returns the ID of the network that already has the name of cfg. A network that is not internal
+// is refused when cfg asks for an internal one, because it would give the agent a way around the proxy.
+func (c *Client) existingNetwork(ctx context.Context, cfg *NetworkConfig) (string, error) {
+	resp, err := c.cli.NetworkInspect(ctx, cfg.Name, client.NetworkInspectOptions{})
+	if err != nil {
+		return "", err
+	}
+	if cfg.Internal && !resp.Network.Internal {
+		return "", fmt.Errorf("network %s exists and is not internal: remove it or run without the proxy", cfg.Name)
+	}
+	return resp.Network.ID, nil
 }
 
 // RemoveNetwork removes a Docker network by ID.
@@ -273,32 +304,6 @@ func (c *Client) GetNetworkID(ctx context.Context, name string) (string, error) 
 	}
 
 	return resp.Network.ID, nil
-}
-
-// ConnectContainer attaches a container to a network with a static IP address.
-func (c *Client) ConnectContainer(ctx context.Context, networkID, containerID, ipAddr string) error {
-	slog.Info("docker: connect-container", "networkID", networkID, "containerID", containerID, "ipAddr", ipAddr)
-
-	addr, err := netip.ParseAddr(ipAddr)
-	if err != nil {
-		return fmt.Errorf("cannot parse IP address: %s: %w", ipAddr, err)
-	}
-
-	var ipamCfg network.EndpointIPAMConfig
-	if addr.Is4() {
-		ipamCfg.IPv4Address = addr
-	}
-	if addr.Is6() {
-		ipamCfg.IPv6Address = addr
-	}
-	_, err = c.cli.NetworkConnect(ctx, networkID, client.NetworkConnectOptions{
-		Container: containerID,
-		EndpointConfig: &network.EndpointSettings{
-			IPAMConfig: &ipamCfg,
-		},
-	})
-
-	return err
 }
 
 // Close releases the underlying Docker client resources.

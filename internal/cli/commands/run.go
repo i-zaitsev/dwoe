@@ -5,17 +5,18 @@
 package commands
 
 import (
+	"fmt"
 	"log/slog"
 
 	"github.com/i-zaitsev/dwoe/internal/cli"
-	"github.com/i-zaitsev/dwoe/internal/config"
-	"github.com/i-zaitsev/dwoe/internal/workspace"
+	"github.com/i-zaitsev/dwoe/internal/run"
+	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/pkg/cmd"
 )
 
 // cmdRun creates, starts, and optionally follows a workspace in one step.
 //
-// It combines the create, start, and logs commands into a single operation.
+// It combines the 'create', 'start', and 'logs' commands into a single operation.
 // In attached mode (default), it streams the agent's logs until the container
 // exits and then reports the final status. In detached mode, it returns
 // immediately after the workspace is started.
@@ -35,8 +36,8 @@ func (c *cmdRun) Desc() string { return "Create and start workspace" }
 func (c *cmdRun) Args() string { return "<task.yaml>" }
 
 // Parse expects the arguments for the subcommand.
-// Requires a task file as the first positional argument. Optional flags
-// override the workspace name or enable detached mode.
+// Requires a task file as the first positional argument.
+// Optional flags override the workspace name or enable detached mode.
 func (c *cmdRun) Parse(args []string) error {
 	fs := cmd.NewFlagSet(c)
 	fs.StringVar(&c.name, "name", "", "override workspace name")
@@ -44,7 +45,7 @@ func (c *cmdRun) Parse(args []string) error {
 	fs.BoolVar(&c.detach, "d", false, "start and return immediately")
 	err := fs.Parse(args)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	c.taskPath, err = cmd.RequiredArg(c, fs, "task file")
 	if err != nil {
@@ -61,28 +62,29 @@ func (c *cmdRun) Run(e *cli.Env) error {
 	ctx := e.Context()
 
 	slog.Debug("run: loading config", "path", c.taskPath)
-	global, err := config.LoadGlobalConfig(e.DataDir())
+	global, err := task.LoadGlobal(e.DataDir())
 	if err != nil {
-		return cmd.Errorf(c, "load global config: %w", err)
+		return cmd.ScopedError(c, fmt.Errorf("load global config: %w", err))
 	}
-	taskCfg, err := config.LoadTaskConfig(c.taskPath, global,
-		config.WithFallbackSourceDir(e.SourceDir()),
-		config.WithModel(e.Model()),
+	taskCfg, err := task.Load(c.taskPath, global,
+		task.WithFallbackSourceDir(e.SourceDir()),
+		task.WithModel(e.Model()),
+		task.WithProvider(e.Provider()),
 	)
 	if err != nil {
-		return cmd.Errorf(c, "load config: %w", err)
+		return cmd.ScopedError(c, fmt.Errorf("load config: %w", err))
 	}
 	applyTaskOverrides(e, taskCfg, c.name)
 
 	slog.Debug("run: creating workspace", "dataDir", e.DataDir())
-	manager, err := e.Manager()
+	runner, err := e.Runner()
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
-	ws, err := manager.FindOrCreate(ctx, taskCfg)
+	ws, err := runner.FindOrCreate(ctx, taskCfg)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	c.createdID = ws.ID
 	if ws.Done {
@@ -90,14 +92,14 @@ func (c *cmdRun) Run(e *cli.Env) error {
 		e.Print("- ID: %s\n", ws.ID)
 		e.Print("- Status: %s\n", ws.Status)
 		e.Print("- Path: %s\n", ws.BasePath)
-		e.Print("Delete the sentinel file to force resume:\n%s/.dwoe-done\n", ws.BasePath)
-		return workspace.ErrWorkspaceDone
+		e.Print("Delete the sentinel file to force resume:\n%s\n", ws.Dir().DoneFile())
+		return run.ErrWorkspaceDone
 	}
 
 	slog.Debug("run: starting workspace", "id", ws.ID)
-	err = manager.Start(ctx, ws.ID)
+	err = runner.Start(ctx, ws.ID)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
 	var verb string
@@ -116,8 +118,8 @@ func (c *cmdRun) Run(e *cli.Env) error {
 		return nil
 	}
 
-	if err := runAttached(e, manager, ws.ID, ws.Name); err != nil {
-		return cmd.Errorf(c, "%w", err)
+	if err := runAttached(e, runner, ws.ID, ws.Name); err != nil {
+		return cmd.ScopedError(c, err)
 	}
 	return nil
 }

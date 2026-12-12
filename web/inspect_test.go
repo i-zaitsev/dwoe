@@ -8,10 +8,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/i-zaitsev/dwoe/internal/config"
-	"github.com/i-zaitsev/dwoe/internal/state"
+	"github.com/i-zaitsev/dwoe/internal/run"
+	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/testutil"
-	"github.com/i-zaitsev/dwoe/internal/workspace"
 	"github.com/i-zaitsev/pkg/assert"
 )
 
@@ -36,13 +35,13 @@ func TestResolvePromptContent(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ws := workspace.New(
-				state.EmptyWorkspace("test-id", "test-ws"),
-				&config.Task{
-					Agent:  &config.Agent{TaskPrompt: tt.taskPrompt},
-					Source: config.Source{PromptFile: tt.promptFile},
+			ws := &run.Run{
+				Record: &run.Record{ID: "test-id", Name: "test-ws"},
+				Task: &task.Config{
+					Agent:  &task.Agent{TaskPrompt: tt.taskPrompt},
+					Source: task.Source{PromptFile: tt.promptFile},
 				},
-			)
+			}
 			ws.BasePath = base
 			assert.Eq(t, resolvePromptContent(ws), tt.want)
 		})

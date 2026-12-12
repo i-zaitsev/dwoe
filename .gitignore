@@ -38,14 +38,17 @@ bin
 tmp
 dist
 
-# local settings
+# Local settings
 .claude/
+.context/
 drafts
 agents/commands/
+.env
 
-# Nested git repos inside examples (recreated by EnsureRepoReady)
-examples/*/repo/.git
+# Output of the example tests: project copies and their data directories
+examples/out/
 
 # Automation
 .air/
 .codex
+

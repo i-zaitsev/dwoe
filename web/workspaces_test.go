@@ -15,28 +15,28 @@ import (
 
 	"github.com/i-zaitsev/pkg/assert"
 
-	"github.com/i-zaitsev/dwoe/internal/config"
+	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/dwoe/internal/schema/schematest"
-	"github.com/i-zaitsev/dwoe/internal/state"
+	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/workspace"
 	"github.com/i-zaitsev/dwoe/pkg/hio/data"
 )
 
 var errStop = errors.New("stop")
 
-func fixtureWorkspace(cfg *config.Task) *workspace.Workspace {
+func fixtureWorkspace(cfg *task.Config) *run.Run {
 	started := time.Date(2025, time.March, 15, 9, 30, 0, 0, time.UTC)
-	sw := state.EmptyWorkspace("ws-alpha", "alpha")
-	sw.Status = workspace.StatusCompleted
+	sw := &run.Record{ID: "ws-alpha", Name: "alpha"}
+	sw.Status = run.StatusCompleted
 	sw.BasePath = "testdata/ws-alpha"
 	sw.StartedAt = &started
-	return workspace.New(sw, cfg)
+	return &run.Run{Record: sw, Task: cfg}
 }
 
 func TestSummarize(t *testing.T) {
-	ws := fixtureWorkspace(&config.Task{
+	ws := fixtureWorkspace(&task.Config{
 		Description: "health endpoint",
-		Agent:       &config.Agent{TaskPrompt: "inline"},
+		Agent:       &task.Agent{TaskPrompt: "inline"},
 	})
 
 	got := summarize(ws)
@@ -59,7 +59,7 @@ func TestSummarize_WithoutConfig(t *testing.T) {
 }
 
 func TestDescribe_ReadsPromptFileFromFixture(t *testing.T) {
-	ws := fixtureWorkspace(&config.Task{Source: config.Source{PromptFile: "prompt.md"}})
+	ws := fixtureWorkspace(&task.Config{Source: task.Source{PromptFile: "prompt.md"}})
 
 	got := describe(ws)
 
@@ -94,7 +94,7 @@ func TestNotFound(t *testing.T) {
 		in   error
 		want error
 	}{
-		{"state_not_found", &state.NotFoundError{ID: "x"}, data.ErrRecordNotFound},
+		{"state_not_found", &run.NotFoundError{ID: "x"}, data.ErrRecordNotFound},
 		{"other_error_kept", other, other},
 	}
 	for _, tt := range tests {
@@ -160,38 +160,38 @@ func TestLookup_FallsBackOnlyOnNotFound(t *testing.T) {
 	byID := fixtureWorkspace(nil)
 	byName := fixtureWorkspace(nil)
 	broken := errors.New("broken state file")
-	missing := &state.NotFoundError{ID: "x"}
+	missing := &run.NotFoundError{ID: "x"}
 	wrapped := fmt.Errorf("load state: %w", missing)
 
 	tests := []struct {
 		name    string
-		getID   func(string) (*workspace.Workspace, error)
-		getName func(string) (*workspace.Workspace, error)
-		want    *workspace.Workspace
+		getID   func(string) (*run.Run, error)
+		getName func(string) (*run.Run, error)
+		want    *run.Run
 		wantErr error
 	}{
 		{
 			"by_id",
-			func(string) (*workspace.Workspace, error) { return byID, nil },
-			func(string) (*workspace.Workspace, error) { return nil, broken },
+			func(string) (*run.Run, error) { return byID, nil },
+			func(string) (*run.Run, error) { return nil, broken },
 			byID, nil,
 		},
 		{
 			"id_not_found_then_name",
-			func(string) (*workspace.Workspace, error) { return nil, wrapped },
-			func(string) (*workspace.Workspace, error) { return byName, nil },
+			func(string) (*run.Run, error) { return nil, wrapped },
+			func(string) (*run.Run, error) { return byName, nil },
 			byName, nil,
 		},
 		{
 			"id_fails_with_other_error",
-			func(string) (*workspace.Workspace, error) { return nil, broken },
-			func(string) (*workspace.Workspace, error) { return byName, nil },
+			func(string) (*run.Run, error) { return nil, broken },
+			func(string) (*run.Run, error) { return byName, nil },
 			nil, broken,
 		},
 		{
 			"both_not_found",
-			func(string) (*workspace.Workspace, error) { return nil, wrapped },
-			func(string) (*workspace.Workspace, error) { return nil, missing },
+			func(string) (*run.Run, error) { return nil, wrapped },
+			func(string) (*run.Run, error) { return nil, missing },
 			nil, data.ErrRecordNotFound,
 		},
 	}

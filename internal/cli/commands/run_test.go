@@ -8,15 +8,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/i-zaitsev/dwoe/internal/config"
-	"github.com/i-zaitsev/dwoe/internal/testfake"
+	"github.com/i-zaitsev/dwoe/internal/cli"
+	"github.com/i-zaitsev/dwoe/internal/run"
+	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/testutil"
-	"github.com/i-zaitsev/dwoe/internal/workspace"
 	"github.com/i-zaitsev/pkg/assert"
 )
 
@@ -67,7 +66,7 @@ func TestRunCmd_Parse(t *testing.T) {
 
 func TestRunCmd_Parse_Errors(t *testing.T) {
 	t.Parallel()
-	checkParseFails(t, new(cmdRun))
+	checkParseFails(t, func() cli.Command { return new(cmdRun) })
 }
 
 func TestRunCmd_Run(t *testing.T) {
@@ -108,9 +107,7 @@ func TestRunCmd_Run(t *testing.T) {
 func TestRunCmd_Run_Interrupted(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
-	setup.docker.ContainerLogsFn = func(_ context.Context, _ string, _ bool) (io.ReadCloser, error) {
-		return logReader("<promise>DONE</promise>\n"), nil
-	}
+	setup.script = exitWith(0, "<promise>DONE</promise>\n")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -131,9 +128,9 @@ func TestRunCmd_Run_SourceDirOverride(t *testing.T) {
 	ts.env.SetSourceDir(t.TempDir())
 
 	dir := t.TempDir()
-	taskFile := testutil.WriteTaskFile(t, filepath.Join(dir, "task.yaml"), &config.Task{
+	taskFile := testutil.WriteTaskFile(t, filepath.Join(dir, "task.yaml"), &task.Config{
 		Name:   "no-source",
-		Source: config.Source{PromptFile: filepath.Join(dir, "prompt.md")},
+		Source: task.Source{PromptFile: filepath.Join(dir, "prompt.md")},
 	})
 	testutil.WriteFile(t, filepath.Join(dir, "prompt.md"), "do the thing")
 
@@ -150,9 +147,9 @@ func TestRunCmd_Run_PromptFileOutsideTaskDir(t *testing.T) {
 	dir := t.TempDir()
 	srcDir := t.TempDir()
 	testutil.WriteFile(t, filepath.Join(dir, "outside.md"), "external prompt body")
-	taskFile := testutil.WriteTaskFile(t, filepath.Join(dir, "tasks", "foo.yaml"), &config.Task{
+	taskFile := testutil.WriteTaskFile(t, filepath.Join(dir, "tasks", "foo.yaml"), &task.Config{
 		Name: "outside-prompt",
-		Source: config.Source{
+		Source: task.Source{
 			LocalPath:  srcDir,
 			PromptFile: "../outside.md",
 		},
@@ -161,9 +158,7 @@ func TestRunCmd_Run_PromptFileOutsideTaskDir(t *testing.T) {
 	cmd := &cmdRun{taskPath: taskFile, detach: true}
 	assert.ErrVal(t, cmd.Run(ts.env)).Nil().Fatal()
 
-	ws := ts.state.Data[cmd.createdID]
-	// TODO: use assert.Val(t, ws).NotZero().Fatal() once pkg/assert has it; a nil ws panics on the next line.
-	assert.NotNil(t, ws)
+	ws := ts.stored(t, cmd.createdID)
 	assert.PathExists(t, filepath.Join(ws.BasePath, "workspace", "outside.md"))
 
 	cfg := testutil.ReadFile(t, filepath.Join(ws.BasePath, "config.yaml"))
@@ -206,10 +201,8 @@ func TestRunCmd_Run_ContinuePolicy(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
 
-	dir := t.TempDir()
 	srcDir := t.TempDir()
-	ws := testfake.CreateWorkspace(t, dir, "ws-cont", "continue-test", "completed")
-	setup.state.Data["ws-cont"] = ws
+	setup.seedNamed(t, "ws-cont", "continue-test", "completed", nil)
 
 	taskFile := filepath.Join(t.TempDir(), "task.yaml")
 	testutil.WriteFile(t, taskFile, fmt.Sprintf(
@@ -225,11 +218,11 @@ func TestCmdRun_Run_SkipStartIfDone(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
 
-	taskFile := createDoneWorkspaceTask(t, setup)
+	taskFile := createDoneWorkspaceTask(t, setup, t.TempDir())
 	cmd := &cmdRun{taskPath: taskFile, detach: true}
 	err := cmd.Run(setup.env)
 
-	assert.ErrVal(t, err).Is(workspace.ErrWorkspaceDone).Fatal()
+	assert.ErrVal(t, err).Is(run.ErrWorkspaceDone).Fatal()
 	out := setup.stdout.String()
 	assert.Contains(t, out, "Workspace already done")
 	assert.Contains(t, out, ".dwoe-done")
@@ -238,12 +231,7 @@ func TestCmdRun_Run_SkipStartIfDone(t *testing.T) {
 func createTestTask(t *testing.T, logs string, exitCode int) (*cmdTestSetup, string) {
 	t.Helper()
 	setup := newCmdTestSetup(t)
-	setup.docker.ContainerLogsFn = func(_ context.Context, _ string, _ bool) (io.ReadCloser, error) {
-		return logReader(logs), nil
-	}
-	setup.docker.WaitContainerFn = func(_ context.Context, _ string) (int, error) {
-		return exitCode, nil
-	}
+	setup.script = exitWith(exitCode, logs)
 	dir := t.TempDir()
 	taskFile := writeTaskFile(t, dir, "test-task")
 	return setup, taskFile
