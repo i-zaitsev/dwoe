@@ -116,8 +116,8 @@ func (v *Viewer) ResolvePrefix(prefix string) (*Run, error) {
 	}
 }
 
-// List returns all runs, newest first. A run whose task cannot be read is
-// listed without it.
+// List returns all runs, newest first, then by name and ID. A run whose task
+// cannot be read is listed without it.
 func (v *Viewer) List() ([]*Run, error) {
 	records, err := v.store.List()
 	if err != nil {
@@ -135,7 +135,6 @@ func (v *Viewer) List() ([]*Run, error) {
 		a, b := x.CreatedAt, y.CreatedAt
 		switch {
 		case a == nil && b == nil:
-			return strings.Compare(x.Name, y.Name)
 		case a == nil:
 			return 1
 		case b == nil:
@@ -143,7 +142,10 @@ func (v *Viewer) List() ([]*Run, error) {
 		case !a.Equal(*b):
 			return b.Compare(*a)
 		}
-		return strings.Compare(x.Name, y.Name)
+		if byName := strings.Compare(x.Name, y.Name); byName != 0 {
+			return byName
+		}
+		return strings.Compare(x.ID, y.ID)
 	})
 	return out, nil
 }

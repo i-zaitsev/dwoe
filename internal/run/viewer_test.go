@@ -192,6 +192,26 @@ func TestViewer_List_newestFirst(t *testing.T) {
 	assert.NoDiff(t, []string{"new", "old", "undated"}, ids)
 }
 
+func TestViewer_List_sameTimeAndName_ordersByID(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	want := []string{"id-a", "id-b", "id-c", "id-d", "id-e", "id-f"}
+	for _, id := range []string{"id-d", "id-a", "id-f", "id-c", "id-b", "id-e"} {
+		f.seed(t, id, run.StatusCompleted, named("job"), createdAt(at))
+	}
+
+	for range 5 {
+		runs, err := f.viewer.List()
+		assert.ErrVal(t, err).Nil().Fatal()
+		got := make([]string, len(runs))
+		for i, r := range runs {
+			got[i] = r.ID
+		}
+		assert.NoDiff(t, want, got)
+	}
+}
+
 func TestViewer_List_unreadableConfig_keepsOthers(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
