@@ -22,3 +22,15 @@ func TestGenerate(t *testing.T) {
 		t.Log(name)
 	}
 }
+
+func TestNewGenerator_sameSeed_sameSequence(t *testing.T) {
+	first, second := NewGenerator(7), NewGenerator(7)
+	seen := make(map[string]bool)
+	for range 5 {
+		name := first()
+		assert.Eq(t, name, second())
+		seen[name] = true
+	}
+	assert.True(t, len(seen) > 1)
+	assert.True(t, NewGenerator(7)() != NewGenerator(8)())
+}
