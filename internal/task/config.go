@@ -172,6 +172,25 @@ func WithModel(model string) Opt {
 	}
 }
 
+// WithProvider sets the agent provider of a task that names none. An empty
+// name is ignored.
+func WithProvider(name string) Opt {
+	return func(t *Config) {
+		if name == "" {
+			return
+		}
+		if t.Agent == nil {
+			t.Agent = &Agent{}
+		}
+		if !t.Agent.Provider.Unknown() {
+			return
+		}
+		if parsed, err := provider.ParseName(name); err == nil {
+			t.Agent.Provider.Name = parsed
+		}
+	}
+}
+
 // WithDefaults sets reasonable default values to the task if not configured.
 func WithDefaults() Opt {
 	return func(t *Config) {

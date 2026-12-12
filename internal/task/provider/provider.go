@@ -11,6 +11,7 @@ const (
 	ModelProviderUnknown ModelProviderName = iota
 	ModelProviderAnthropic
 	ModelProviderOpenAI
+	ModelProviderNoop
 )
 
 // Balanced everyday models are used as defaults.
@@ -18,6 +19,7 @@ const (
 const (
 	DefaultOpenAIModel    = "gpt-5.6-terra"
 	DefaultAnthropicModel = "claude-sonnet-5"
+	DefaultNoopModel      = "noop"
 )
 
 func (p ModelProviderName) String() string {
@@ -26,6 +28,8 @@ func (p ModelProviderName) String() string {
 		return "anthropic"
 	case ModelProviderOpenAI:
 		return "openai"
+	case ModelProviderNoop:
+		return "noop"
 	default:
 		return "unknown"
 	}
@@ -48,6 +52,8 @@ func ParseName(s string) (ModelProviderName, error) {
 		return ModelProviderAnthropic, nil
 	case "openai":
 		return ModelProviderOpenAI, nil
+	case "noop":
+		return ModelProviderNoop, nil
 	}
 	return ModelProviderUnknown, fmt.Errorf("unknown provider name: %s", s)
 }

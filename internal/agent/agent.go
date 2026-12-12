@@ -98,6 +98,8 @@ func NewLaunch(cfg *task.Agent, promptFile string, lookup func(string) string) (
 			"--dangerously-bypass-approvals-and-sandbox",
 			"--json",
 		}
+	case provider.ModelProviderNoop:
+		launch.Command = []string{"sh", "-c", noopScript, "noop", prompt}
 	default:
 		return Launch{}, fmt.Errorf("agent: unknown provider %q", p.Name)
 	}

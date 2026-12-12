@@ -23,6 +23,10 @@ func DefaultProviders() []Provider {
 			AuthEnvVars:  []string{"CODEX_API_KEY", "OPENAI_API_KEY"},
 			AllowDomains: []string{".openai.com"},
 		},
+		{
+			Name:  ModelProviderNoop,
+			Model: DefaultNoopModel,
+		},
 	}
 }
 

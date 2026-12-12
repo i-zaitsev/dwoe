@@ -67,7 +67,7 @@ func TestRegisterProviders(t *testing.T) {
 
 	RegisterDefaultProviders()
 
-	assert.NoDiff(t, []string{"anthropic", "openai"}, Names())
+	assert.NoDiff(t, []string{"anthropic", "noop", "openai"}, Names())
 
 	anthropic := Lookup(ModelProviderAnthropic)
 	assert.Eq(t, anthropic.Name, ModelProviderAnthropic)
@@ -76,4 +76,21 @@ func TestRegisterProviders(t *testing.T) {
 
 	// An unregistered provider falls back to the default one.
 	assert.Eq(t, Lookup(ModelProviderUnknown).Name, DefaultModelProvider)
+}
+
+func TestNoopProvider(t *testing.T) {
+	name, err := ParseName("noop")
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Eq(t, name, ModelProviderNoop)
+	assert.Eq(t, name.String(), "noop")
+
+	var found bool
+	for _, p := range DefaultProviders() {
+		if p.Name == ModelProviderNoop {
+			found = true
+			assert.Len(t, p.AuthEnvVars, 0)
+			assert.Len(t, p.AllowDomains, 0)
+		}
+	}
+	assert.True(t, found)
 }

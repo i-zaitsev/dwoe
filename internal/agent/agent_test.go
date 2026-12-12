@@ -93,6 +93,27 @@ func TestNewLaunch_openai(t *testing.T) {
 	assert.Len(t, launch.Files, 0)
 }
 
+func TestNewLaunch_noop(t *testing.T) {
+	t.Parallel()
+
+	cfg := agentConfig(task.Agent{
+		Provider:   provider.Provider{Name: provider.ModelProviderNoop},
+		TaskPrompt: "do the thing",
+		EnvVars:    map[string]string{"NOOP_SLEEP": "5"},
+	})
+
+	launch, err := NewLaunch(cfg, "", fromMap(map[string]string{"ANTHROPIC_API_KEY": "secret"}))
+
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Len(t, launch.Command, 5)
+	assert.NoDiff(t, []string{"sh", "-c"}, launch.Command[:2])
+	assert.NoDiff(t, []string{"noop", "do the thing"}, launch.Command[3:])
+	assert.Len(t, launch.Files, 0)
+	assert.Eq(t, launch.Env["AGENT_PROVIDER"], "noop")
+	assert.Eq(t, launch.Env["NOOP_SLEEP"], "5")
+	assert.Eq(t, launch.Env["ANTHROPIC_API_KEY"], "")
+}
+
 func TestNewLaunch_defaultProvider_isAnthropic(t *testing.T) {
 	t.Parallel()
 
