@@ -180,16 +180,20 @@ func TestPatches_fromBase_skipEarlierCommits(t *testing.T) {
 	base := headOf(t, wsDir)
 	addCommit(t, wsDir, "feature.go", "package main", "Add feature")
 
-	n, err := ExportPatches(wsDir, base, filepath.Join(t.TempDir(), "patches"))
+	outDir := filepath.Join(t.TempDir(), "patches")
+	n, err := ExportPatches(wsDir, base, outDir)
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Eq(t, n, 1)
+	patches, err := filepath.Glob(filepath.Join(outDir, "*.patch"))
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Len(t, patches, 1)
+	assert.Contains(t, filepath.Base(patches[0]), "Add-feature")
 
-	targetDir := initTestRepo(t, "Owner", "owner@test.dev")
-	n, err = Collect(wsDir, base, targetDir, "agent/feature")
+	file := filepath.Join(t.TempDir(), "series.mbox")
+	n, err = ExportMbox(wsDir, base, file)
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Eq(t, n, 1)
-	assert.NoDiff(t,
-		[]string{"Add feature"},
-		gitLines(t, "-C", targetDir, "log", "--format=%s", "main..agent/feature"),
-	)
+	mbox := testutil.ReadFile(t, file)
+	assert.Contains(t, mbox, "Add feature")
+	assert.False(t, strings.Contains(mbox, "Subject: [PATCH] Setup"))
 }

@@ -17,7 +17,7 @@ import (
 
 // Result holds the outcome of processing a single batch entry.
 type Result struct {
-	Branch  string // branch name
+	Series  string // name of the patch series
 	N       int    // the number of commits or patches created by a worker
 	Err     error  // error if the worker failed
 	Skipped bool   // true when the workspace could not be resolved
@@ -39,7 +39,7 @@ func Collect(
 	for index, entry := range rec.Entries {
 		wg.Go(func() {
 			var res Result
-			res.Branch = entry.Branch
+			res.Series = entry.Name()
 			ws, errM := runner.ResolveClosed(e.Context(), entry.WorkspaceID)
 			if errM != nil {
 				res.Skipped = true
@@ -60,13 +60,13 @@ func Report(e *cli.Env, results []Result, unit string) (ok, failed int) {
 	for _, res := range results {
 		switch {
 		case res.Skipped:
-			e.Print("\t%-24s skipped (%v)\n", res.Branch, res.Err)
+			e.Print("\t%-24s skipped (%v)\n", res.Series, res.Err)
 			failed++
 		case res.Err != nil:
-			e.Print("\t%-24s failed (%v)\n", res.Branch, res.Err)
+			e.Print("\t%-24s failed (%v)\n", res.Series, res.Err)
 			failed++
 		default:
-			e.Print("\t%-24s %d %s\n", res.Branch, res.N, unit)
+			e.Print("\t%-24s %d %s\n", res.Series, res.N, unit)
 			ok++
 		}
 	}

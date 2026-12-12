@@ -117,7 +117,7 @@ func TestFireCmd_Run(t *testing.T) {
 		rec, err := batch.LoadRecord(setup.dataDir, "test-batch")
 		assert.ErrVal(t, err).Nil().Fatal()
 		assert.Len(t, rec.Entries, 1)
-		assert.Eq(t, rec.Entries[0].Branch, records[0].Name)
+		assert.Eq(t, rec.Entries[0].Series, records[0].Name)
 	})
 }
 

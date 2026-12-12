@@ -15,12 +15,12 @@ import (
 
 // loadTaskConfig reads the global config from dataDir and uses it to fill the gaps
 // in the task configuration read from taskPath.
-func loadTaskConfig(taskPath, dataDir string) (*task.Config, error) {
+func loadTaskConfig(taskPath, dataDir string, opts ...task.Opt) (*task.Config, error) {
 	global, err := task.LoadGlobal(dataDir)
 	if err != nil {
 		return nil, fmt.Errorf("load global config: %w", err)
 	}
-	return task.Load(taskPath, global)
+	return task.Load(taskPath, global, opts...)
 }
 
 // viewRun resolves the named run for reading. It never talks to the runtime.

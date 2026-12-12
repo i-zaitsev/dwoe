@@ -5,6 +5,7 @@
 package workspace
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -80,133 +82,97 @@ func copyTree(src, dst string, excludes ...string) error {
 	return errors.Join(errs...)
 }
 
-// InitRepo initializes a new git repository with the given identity.
-func InitRepo(repoPath, userName, userEmail string) error {
-	slog.Info("git: init", "path", repoPath)
-	if userName == "" || userEmail == "" {
-		return fmt.Errorf("init: username and email cannot be empty")
-	}
-	commands := [][]string{
-		{"init", repoPath, "--initial-branch", "main", "--quiet"},
-		{"-C", repoPath, "config", "user.name", userName},
-		{"-C", repoPath, "config", "user.email", userEmail},
-	}
-	for _, cmd := range commands {
-		if err := git(cmd...); err != nil {
-			return fmt.Errorf("init: %w", err)
-		}
-	}
-	return nil
-}
-
-// EnsureRepoReady initializes and commits all files if no .git directory exists.
-func EnsureRepoReady(repoPath, userName, userEmail string) error {
-	slog.Info("git: ensure-repo-ready", "path", repoPath)
-	gitDir := filepath.Join(repoPath, ".git")
-	if _, err := os.Stat(gitDir); err == nil {
-		return nil
-	}
-	if err := InitRepo(repoPath, userName, userEmail); err != nil {
-		return err
-	}
-	if err := git("-C", repoPath, "add", "."); err != nil {
-		return fmt.Errorf("ensure repo: add: %w", err)
-	}
-	return git("-C", repoPath, "commit", "-m", "initial", "--allow-empty")
-}
-
-// MergeBranches merges the given branches into the current branch of repoPath.
-func MergeBranches(repoPath string, branches []string, message string) error {
-	if len(branches) == 0 {
-		return nil
-	}
-	slog.Info("git: merge", "repo", repoPath, "branches", branches)
-	args := append([]string{"-C", repoPath, "merge"}, branches...)
-	args = append(args, "-m", message)
-	return git(args...)
-}
-
-// Collect applies workspace commits as patches onto a new branch in targetRepo.
-// The patches are applied in a temporary worktree, so the checkout of targetRepo stays as is.
-func Collect(workspaceDir, base, targetRepo, branch string) (n int, err error) {
-	slog.Info("git: collect", "workspace", workspaceDir, "repo", targetRepo, "branch", branch)
-
-	tmpDir, err := os.MkdirTemp("", "dwoe-patches-*")
-	if err != nil {
-		return 0, fmt.Errorf("collect: %w", err)
-	}
-	defer os.RemoveAll(tmpDir)
-
-	patches, err := formatPatches(workspaceDir, base, tmpDir)
-	if err != nil {
-		return 0, fmt.Errorf("collect: %w", err)
-	}
-	if len(patches) == 0 {
-		status, err := wsGit(workspaceDir, "status", "--porcelain", "--untracked-files=no")
-		if err != nil {
-			return 0, fmt.Errorf("collect: %w", err)
-		}
-		if status != "" {
-			return 0, fmt.Errorf("collect: workspace has uncommitted changes:\n%s", status)
-		}
-		return 0, nil
-	}
-
-	if git("-C", targetRepo, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch) == nil {
-		return 0, fmt.Errorf("collect: branch %q already exists", branch)
-	}
-
-	wtDir, err := os.MkdirTemp("", "dwoe-wt-*")
-	if err != nil {
-		return 0, fmt.Errorf("collect: %w", err)
-	}
-	defer os.RemoveAll(wtDir)
-
-	if err := git("-C", targetRepo, "worktree", "add", "-b", branch, wtDir, "HEAD"); err != nil {
-		return 0, fmt.Errorf("collect: %w", err)
-	}
-	defer func() {
-		_ = git("-C", targetRepo, "worktree", "remove", "--force", wtDir)
-		if err != nil {
-			_ = git("-C", targetRepo, "branch", "-D", branch)
-		}
-	}()
-
-	args := append([]string{"-C", wtDir, "am", "--3way"}, patches...)
-	if err := git(args...); err != nil {
-		_ = git("-C", wtDir, "am", "--abort")
-		return 0, fmt.Errorf("collect: %w", err)
-	}
-
-	return len(patches), nil
-}
-
-// ExportPatches writes git format-patch files from repoDir into outDir.
+// ExportPatches writes the commits of repoDir since base as patch files into
+// outDir, one file per commit, and returns their number. Patch files of an
+// earlier export are replaced. Without commits nothing is written, and
+// uncommitted changes of tracked files are an error.
 func ExportPatches(repoDir, base, outDir string) (int, error) {
 	slog.Info("git: export-patches", "repo", repoDir, "outDir", outDir)
 
-	if err := os.MkdirAll(outDir, 0o755); err != nil {
-		return 0, fmt.Errorf("export-patches: %w", err)
+	base, n, err := commitsSince(repoDir, base)
+	if err != nil || n == 0 {
+		return 0, wrapExport(err)
 	}
-
-	patches, err := formatPatches(repoDir, base, outDir)
+	outDir, err = filepath.Abs(outDir)
 	if err != nil {
-		return 0, fmt.Errorf("export-patches: %w", err)
+		return 0, wrapExport(err)
 	}
-	return len(patches), nil
+	if err = os.MkdirAll(outDir, 0o755); err != nil {
+		return 0, wrapExport(err)
+	}
+	stale, err := filepath.Glob(filepath.Join(outDir, "*.patch"))
+	if err != nil {
+		return 0, wrapExport(err)
+	}
+	for _, file := range stale {
+		if err = os.Remove(file); err != nil {
+			return 0, wrapExport(err)
+		}
+	}
+	if _, err = wsGit(repoDir, "format-patch", base, "-o", outDir); err != nil {
+		return 0, wrapExport(err)
+	}
+	return n, nil
 }
 
-// formatPatches writes the commits of repoDir since base as patch files into
-// outDir and returns their paths. An empty base means the root commit.
-func formatPatches(repoDir, base, outDir string) ([]string, error) {
+// ExportMbox writes the commits of repoDir since base as one mbox file and
+// returns their number. Without commits nothing is written, and uncommitted
+// changes of tracked files are an error.
+func ExportMbox(repoDir, base, file string) (int, error) {
+	slog.Info("git: export-mbox", "repo", repoDir, "file", file)
+
+	base, n, err := commitsSince(repoDir, base)
+	if err != nil || n == 0 {
+		return 0, wrapExport(err)
+	}
+	mbox, err := wsGit(repoDir, "format-patch", "--stdout", base)
+	if err != nil {
+		return 0, wrapExport(err)
+	}
+	if err = os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return 0, wrapExport(err)
+	}
+	if err = os.WriteFile(file, []byte(mbox+"\n"), 0o644); err != nil {
+		return 0, wrapExport(err)
+	}
+	return n, nil
+}
+
+// commitsSince returns the resolved base and the number of commits of repoDir
+// since it. An empty base means the root commit. With no commits, changed
+// tracked files are an error: that work would be left behind silently.
+func commitsSince(repoDir, base string) (string, int, error) {
 	base, err := baseOrRoot(repoDir, base)
 	if err != nil {
-		return nil, err
+		return "", 0, err
 	}
-	if _, err := wsGit(repoDir, "format-patch", base, "-o", outDir); err != nil {
-		return nil, err
+	count, err := wsGit(repoDir, "rev-list", "--count", base+"..HEAD")
+	if err != nil {
+		return "", 0, err
 	}
-	return filepath.Glob(filepath.Join(outDir, "*.patch"))
+	n, err := strconv.Atoi(count)
+	if err != nil {
+		return "", 0, err
+	}
+	if n > 0 {
+		return base, n, nil
+	}
+	status, err := wsGit(repoDir, "status", "--porcelain", "--untracked-files=no")
+	if err != nil {
+		return "", 0, err
+	}
+	if status != "" {
+		return "", 0, fmt.Errorf("workspace has uncommitted changes:\n%s", status)
+	}
+	return base, 0, nil
+}
+
+// wrapExport adds the export context to err, if there is one.
+func wrapExport(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("export: %w", err)
 }
 
 // baseOrRoot returns base, or the root commit of the repository in repoDir
@@ -229,14 +195,17 @@ func git(args ...string) error {
 	return err
 }
 
-// gitOutput runs git with args and returns its output without surrounding
-// whitespace. The error of a failed run includes the output.
+// gitOutput runs git with args and returns what it prints to stdout, without
+// surrounding whitespace. The error of a failed run includes all its output.
 func gitOutput(args ...string) (string, error) {
-	out, err := exec.Command("git", args...).CombinedOutput()
-	if err != nil {
-		return "", fmt.Errorf("git %v: %w\n%s", args, err, string(out))
+	var stdout, stderr bytes.Buffer
+	cmd := exec.Command("git", args...)
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("git %v: %w\n%s%s", args, err, stdout.String(), stderr.String())
 	}
-	return strings.TrimSpace(string(out)), nil
+	return strings.TrimSpace(stdout.String()), nil
 }
 
 // wsGit runs git with args in the workspace dir and returns its output. An

@@ -44,7 +44,7 @@ dev:
 	air
 
 integration-test:
-	$(GO) test -v -count=1 -timeout=120s -tags=integration ./test/integration/... ./internal/docker/
+	$(GO) test -v -count=1 -timeout=600s -tags=integration ./test/integration/... ./internal/docker/ ./internal/workspace/
 
 # Agent images.
 # Every image is built from dwoe-base and carries both agent CLIs, so any image can run any provider.

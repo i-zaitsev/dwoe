@@ -16,7 +16,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/i-zaitsev/dwoe/internal/util"
 )
 
@@ -35,36 +34,46 @@ func (r *Record) TotalTasks() int {
 	return len(r.Entries)
 }
 
-// NewRecord creates a new batch record based on the provided tasks and workspace IDs.
-func NewRecord(sourceDir string, taskFiles []string, ids []string) *Record {
+// NewRecord creates a batch record with the given ID and creation time for the provided tasks and workspace IDs.
+func NewRecord(id string, createdAt time.Time, sourceDir string, taskFiles, ids []string) *Record {
 	rec := &Record{
-		ID:        uuid.New().String(),
+		ID:        id,
 		SourceDir: sourceDir,
-		CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		CreatedAt: createdAt.UTC().Format(time.RFC3339),
 		Entries:   make([]Entry, len(taskFiles)),
 	}
 	for i, tf := range taskFiles {
 		rec.Entries[i] = Entry{
 			TaskFile:    tf,
 			WorkspaceID: ids[i],
-			Branch:      BranchName(tf),
+			Series:      SeriesName(tf),
 		}
 	}
 	return rec
 }
 
 // Entry represents a single task in a batch of work.
-// Each task works on a branch of a single workspace based on the provided task file.
-// Generally, each task is independent and can be executed in parallel.
+// Each task works in its own workspace based on the provided task file, and its
+// result is collected as a patch series. Series is the name of that series.
+// Branch is the same name in records written by earlier versions.
 type Entry struct {
 	TaskFile    string `json:"task_file"`
 	WorkspaceID string `json:"workspace_id"`
-	Branch      string `json:"branch"`
+	Series      string `json:"series,omitempty"`
+	Branch      string `json:"branch,omitempty"`
 }
 
-// BranchName returns a branch name based on the task file path.
+// Name returns the name of the patch series of the entry.
+func (e Entry) Name() string {
+	if e.Series != "" {
+		return e.Series
+	}
+	return e.Branch
+}
+
+// SeriesName returns the name of a patch series based on the task file path.
 // The name is the task file path without the .yaml extension.
-func BranchName(taskFile string) string {
+func SeriesName(taskFile string) string {
 	return strings.TrimSuffix(filepath.ToSlash(taskFile), ".yaml")
 }
 
@@ -104,8 +113,8 @@ func LoadRecordFromFile(path string) (*Record, error) {
 }
 
 // LoadOrCreate tries to load a Record to add another related Entry.
-// If the record does not exist, a new one is created.
-func LoadOrCreate(dataDir, id, sourceDir string) (*Record, error) {
+// If the record does not exist, a new one is created with the creation time at.
+func LoadOrCreate(dataDir, id, sourceDir string, at time.Time) (*Record, error) {
 	rec, err := LoadRecord(dataDir, id)
 	if err == nil {
 		return rec, nil
@@ -116,13 +125,13 @@ func LoadOrCreate(dataDir, id, sourceDir string) (*Record, error) {
 	return &Record{
 		ID:        id,
 		SourceDir: sourceDir,
-		CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		CreatedAt: at.UTC().Format(time.RFC3339),
 	}, nil
 }
 
-// AddEntry appends entry to the batch record id, creating the record with sourceDir if it does not exist.
-// The update holds a lock on the record, so entries added at the same time are all kept.
-func AddEntry(dataDir, id, sourceDir string, entry Entry) error {
+// AddEntry appends entry to the batch record id, creating the record with sourceDir and the creation time at
+// if it does not exist. The update holds a lock on the record, so entries added at the same time are all kept.
+func AddEntry(dataDir, id, sourceDir string, at time.Time, entry Entry) error {
 	dir := filepath.Join(dataDir, "batches")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("batch add: %w", err)
@@ -136,7 +145,7 @@ func AddEntry(dataDir, id, sourceDir string, entry Entry) error {
 		return fmt.Errorf("batch add: %w", err)
 	}
 
-	rec, err := LoadOrCreate(dataDir, id, sourceDir)
+	rec, err := LoadOrCreate(dataDir, id, sourceDir, at)
 	if err != nil {
 		return err
 	}

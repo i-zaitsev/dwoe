@@ -44,7 +44,7 @@ func TestCreateCmd_Run_SkipIfDone(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
 
-	taskFile := createDoneWorkspaceTask(t, setup)
+	taskFile := createDoneWorkspaceTask(t, setup, t.TempDir())
 	cmd := &cmdCreate{taskPath: taskFile}
 	err := cmd.Run(setup.env)
 

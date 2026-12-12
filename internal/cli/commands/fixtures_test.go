@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -179,9 +181,8 @@ func checkParseFails(t *testing.T, newCmd func() cli.Command) {
 	})
 }
 
-func createDoneWorkspaceTask(t *testing.T, setup *cmdTestSetup) string {
+func createDoneWorkspaceTask(t *testing.T, setup *cmdTestSetup, srcDir string) string {
 	t.Helper()
-	srcDir := t.TempDir()
 	rec := setup.seedNamed(t, "ws-done", "done-task", run.StatusCompleted, nil)
 
 	taskYAML := fmt.Sprintf(
@@ -198,4 +199,45 @@ func createDoneWorkspaceTask(t *testing.T, setup *cmdTestSetup) string {
 	taskFile := filepath.Join(t.TempDir(), "task.yaml")
 	testutil.WriteFile(t, taskFile, taskYAML)
 	return taskFile
+}
+
+func mustGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	full := append([]string{"-C", dir, "-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + os.DevNull}, args...)
+	out, err := exec.Command("git", full...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// gitRepo returns a new repository with one commit, to use as a source or as
+// a target of collected work.
+func gitRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	mustGit(t, dir, "init", "--quiet", "--initial-branch", "main")
+	mustGit(t, dir, "config", "user.name", "Owner")
+	mustGit(t, dir, "config", "user.email", "owner@test.dev")
+	mustGit(t, dir, "commit", "--quiet", "--allow-empty", "-m", "initial")
+	return dir
+}
+
+// commitWork makes the workspace of rec a repository with a baseline and the
+// given number of commits on top, and records the baseline in rec.
+func (s *cmdTestSetup) commitWork(t *testing.T, rec *run.Record, commits int) {
+	t.Helper()
+	dir := rec.Dir().Work()
+	mustGit(t, dir, "init", "--quiet", "--initial-branch", "main")
+	mustGit(t, dir, "config", "user.name", "Agent")
+	mustGit(t, dir, "config", "user.email", "agent@test.dev")
+	mustGit(t, dir, "commit", "--quiet", "--allow-empty", "-m", "baseline")
+	rec.BaseRev = mustGit(t, dir, "rev-parse", "HEAD")
+	for i := range commits {
+		name := fmt.Sprintf("%s-%d.txt", rec.ID, i)
+		testutil.WriteFile(t, filepath.Join(dir, name), "work")
+		mustGit(t, dir, "add", name)
+		mustGit(t, dir, "commit", "--quiet", "-m", "work on "+name)
+	}
+	s.save(t, rec)
 }

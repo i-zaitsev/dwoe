@@ -19,8 +19,6 @@ import (
 	"github.com/i-zaitsev/dwoe/internal/batch"
 	"github.com/i-zaitsev/dwoe/internal/cli"
 	"github.com/i-zaitsev/dwoe/internal/run"
-	"github.com/i-zaitsev/dwoe/internal/task"
-	"github.com/i-zaitsev/dwoe/internal/workspace"
 	"github.com/i-zaitsev/pkg/cmd"
 )
 
@@ -29,23 +27,8 @@ import (
 // The subcommand runs multiple tasks in separate workspaces. Each workspace is a standalone
 // copy/checkout of the working repository. The command starts workers and waits for results.
 // At the end of waiting, it reports the number of succeeded and failed workers.
-//
-// The loadConfig and ensureRepo are injected to enable dependency-free testing.
-// The loadConfig function reads each task file from the dir and ensures they are valid.
-// The ensureRepo function checks if the local repo configured in the task is ready for work.
 type cmdBatch struct {
-	dir        string
-	loadConfig func(taskPath, dataDir string) (*task.Config, error)
-	ensureRepo func(repoPath, userName, userEmail string) error
-}
-
-// newCmdBatch creates an instance of cmdBatch with injected dependencies.
-// Test code creates cmdBatch directly to replace the real functionality with mocks.
-func newCmdBatch() *cmdBatch {
-	return &cmdBatch{
-		loadConfig: loadTaskConfig,
-		ensureRepo: workspace.EnsureRepoReady,
-	}
+	dir string
 }
 
 // Name returns the name of a command.
@@ -69,8 +52,7 @@ func (c *cmdBatch) Parse(args []string) error {
 }
 
 // Run launches multiple workers defined in the batch dir.
-// Each worker is expected to implement a single task in the configured repository.
-// At the moment, it is assumed that all tasks work on the same repository.
+// Each worker is expected to implement a single task on its own copy of its source.
 func (c *cmdBatch) Run(e *cli.Env) error {
 	slog.Info("cli: batch", "dir", c.dir)
 
@@ -83,8 +65,7 @@ func (c *cmdBatch) Run(e *cli.Env) error {
 
 	e.Print("batch: discovered %d task(s) in %s\n", len(taskFiles), c.dir)
 
-	slog.Debug("cli: batch", "phase", "resolving source repo")
-	sourceDir, err := c.resolveBatchRepo(taskFiles, e.DataDir(), e.SourceDir())
+	sourceDir, err := c.batchSource(taskFiles, e.DataDir(), e.SourceDir())
 	if err != nil {
 		return err
 	}
@@ -106,7 +87,7 @@ func (c *cmdBatch) Run(e *cli.Env) error {
 		}
 		relPaths[i] = rel
 	}
-	rec := batch.NewRecord(sourceDir, relPaths, ids)
+	rec := batch.NewRecord(e.NewID(), e.Now(), sourceDir, relPaths, ids)
 	if errSave := batch.SaveRecord(e.DataDir(), rec); errSave != nil {
 		return cmd.ScopedError(c, errSave)
 	}
@@ -120,38 +101,21 @@ func (c *cmdBatch) Run(e *cli.Env) error {
 	return errWait
 }
 
-// resolveBatchRepo ensures that the repo used by each batch task is ready.
-// It is assumed that all tasks in the batch use the same repo.
-func (c *cmdBatch) resolveBatchRepo(taskFiles []string, dataDir, sourceDir string) (string, error) {
-	var (
-		repoPath string
-		gitUser  task.GitUser
-	)
+// batchSource checks that every task file loads and returns the local source
+// of the first task that has one. The batch record keeps it as information.
+func (c *cmdBatch) batchSource(taskFiles []string, dataDir, sourceDir string) (string, error) {
+	var source string
 	for _, taskFile := range taskFiles {
-		cfg, err := c.loadConfig(taskFile, dataDir)
+		cfg, err := loadTaskConfig(taskFile, dataDir)
 		if err != nil {
 			return "", cmd.ScopedError(c, fmt.Errorf("task file %s: %w", taskFile, err))
 		}
 		cfg.EnsureSource(sourceDir)
-		taskRepoPath := cfg.Source.LocalPath
-		if cfg.Git != nil {
-			gitUser.Name = cfg.Git.Name
-			gitUser.Email = cfg.Git.Email
-		}
-		if repoPath == "" {
-			repoPath = taskRepoPath
-		} else if repoPath != taskRepoPath {
-			return "", cmd.ScopedError(c, fmt.Errorf("subtask repo name mismatch: %s", taskRepoPath))
+		if source == "" {
+			source = cfg.Source.LocalPath
 		}
 	}
-	if repoPath == "" {
-		return "", cmd.ScopedError(c, errors.New("source repo is not found"))
-	}
-	errReady := c.ensureRepo(repoPath, gitUser.Name, gitUser.Email)
-	if errReady != nil {
-		return "", errReady
-	}
-	return repoPath, nil
+	return source, nil
 }
 
 // startAll starts all tasks defined in the dir.

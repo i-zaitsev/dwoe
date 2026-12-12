@@ -26,7 +26,7 @@ type cmdFire struct {
 	work     string // path to a file or directory with instructions (like task.yaml but any format)
 	do       string // inline task prompt (alternative to --work)
 	model    string // quick config: model to use
-	provider string // agent provider (anthropic, openai)
+	provider string // agent provider (anthropic, openai, noop)
 	batchID  string // optional batch group ID
 }
 
@@ -47,7 +47,7 @@ func (c *cmdFire) Parse(args []string) error {
 	fs.StringVar(&c.do, "do", "", "inline task prompt")
 	fs.StringVar(&c.model, "model", "", "model to use")
 	fs.StringVar(&c.model, "m", "", "model to use")
-	fs.StringVar(&c.provider, "provider", "", "agent provider (anthropic, openai)")
+	fs.StringVar(&c.provider, "provider", "", "agent provider (anthropic, openai, noop)")
 	fs.StringVar(&c.batchID, "batch", "", "batch group ID")
 	fs.StringVar(&c.batchID, "b", "", "batch group ID")
 	err := fs.Parse(args)
@@ -72,6 +72,9 @@ func (c *cmdFire) Run(e *cli.Env) error {
 		return cmd.ScopedError(c, fmt.Errorf("load global config: %w", err))
 	}
 
+	if c.provider == "" {
+		c.provider = e.Provider()
+	}
 	providerName, err := provider.ParseName(c.provider)
 	if err != nil {
 		return cmd.ScopedError(c, err)
@@ -137,12 +140,12 @@ func (c *cmdFire) Run(e *cli.Env) error {
 		if cfg.Source.LocalPath != "" {
 			source = cfg.Source.LocalPath
 		}
-		branch := ws.Name
+		series := ws.Name
 		if c.work != "" {
-			branch = batch.BranchName(filepath.Base(c.work))
+			series = batch.SeriesName(filepath.Base(c.work))
 		}
-		entry := batch.Entry{WorkspaceID: ws.ID, Branch: branch}
-		if errBatch := batch.AddEntry(e.DataDir(), c.batchID, source, entry); errBatch != nil {
+		entry := batch.Entry{WorkspaceID: ws.ID, Series: series}
+		if errBatch := batch.AddEntry(e.DataDir(), c.batchID, source, e.Now(), entry); errBatch != nil {
 			return cmd.ScopedError(c, errBatch)
 		}
 		e.Print("- Batch: %s\n", c.batchID)

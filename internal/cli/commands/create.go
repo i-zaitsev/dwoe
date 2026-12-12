@@ -10,6 +10,7 @@ import (
 
 	"github.com/i-zaitsev/dwoe/internal/cli"
 	"github.com/i-zaitsev/dwoe/internal/run"
+	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/pkg/cmd"
 )
 
@@ -48,7 +49,7 @@ func (c *cmdCreate) Parse(args []string) error {
 func (c *cmdCreate) Run(e *cli.Env) error {
 	slog.Info("cli: create", "taskPath", c.taskPath, "name", c.name)
 
-	taskCfg, err := loadTaskConfig(c.taskPath, e.DataDir())
+	taskCfg, err := loadTaskConfig(c.taskPath, e.DataDir(), task.WithProvider(e.Provider()))
 	if err != nil {
 		return cmd.ScopedError(c, fmt.Errorf("load config: %w", err))
 	}

@@ -15,10 +15,9 @@ import (
 // This allows decoupling the CLI entry point from specific subcommands.
 func Registry() (map[string]cli.Command, error) {
 	subcommands := []cli.Command{
-		newCmdBatch(),
-		newCmdCollect(),
+		new(cmdBatch),
+		new(cmdCollect),
 		newCmdFire(),
-		newCmdPatches(),
 		new(cmdCreate),
 		new(cmdInspect),
 		new(cmdRefine),

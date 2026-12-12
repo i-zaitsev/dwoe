@@ -51,21 +51,12 @@ func TestBatchCmd_Parse_Errors(t *testing.T) {
 func TestBatchCmd_Run(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
-	srcDir := t.TempDir()
+	srcDir := gitRepo(t)
 	batchDir := t.TempDir()
 	writeBatchTaskFile(t, batchDir, "alpha", srcDir)
 	writeBatchTaskFile(t, batchDir, "beta", srcDir)
 
-	cmd := &cmdBatch{
-		dir: batchDir,
-		loadConfig: func(taskPath, _ string) (*task.Config, error) {
-			return &task.Config{
-				Name:   filepath.Base(taskPath),
-				Source: task.Source{LocalPath: srcDir},
-			}, nil
-		},
-		ensureRepo: func(_, _, _ string) error { return nil },
-	}
+	cmd := &cmdBatch{dir: batchDir}
 
 	err := cmd.Run(setup.env)
 	assert.ErrVal(t, err).Nil().Fatal()
@@ -81,7 +72,7 @@ func TestBatchCmd_Run(t *testing.T) {
 func TestBatchCmd_Run_PartialFailure(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
-	srcDir := t.TempDir()
+	srcDir := gitRepo(t)
 	batchDir := t.TempDir()
 	writeBatchTaskFile(t, batchDir, "alpha", srcDir)
 	writeBatchTaskFile(t, batchDir, "beta", srcDir)
@@ -94,16 +85,7 @@ func TestBatchCmd_Run_PartialFailure(t *testing.T) {
 		return 0
 	}
 
-	cmd := &cmdBatch{
-		dir: batchDir,
-		loadConfig: func(taskPath, _ string) (*task.Config, error) {
-			return &task.Config{
-				Name:   filepath.Base(taskPath),
-				Source: task.Source{LocalPath: srcDir},
-			}, nil
-		},
-		ensureRepo: func(_, _, _ string) error { return nil },
-	}
+	cmd := &cmdBatch{dir: batchDir}
 
 	err := cmd.Run(setup.env)
 	assert.ErrVal(t, err).NotNil().Fatal()
@@ -133,18 +115,12 @@ func TestBatchCmd_Run_oneStartFails_runsTheRestAndSavesTheRecord(t *testing.T) {
 	setup.env.SetNewRunner(func() (*run.Runner, error) {
 		return run.NewRunner(setup.dataDir, setup.store, failingStart{Runtime: setup.rt, prefix: "alpha"}), nil
 	})
-	srcDir := t.TempDir()
+	srcDir := gitRepo(t)
 	batchDir := t.TempDir()
 	writeBatchTaskFile(t, batchDir, "alpha", srcDir)
 	writeBatchTaskFile(t, batchDir, "beta", srcDir)
 
-	cmd := &cmdBatch{
-		dir: batchDir,
-		loadConfig: func(string, string) (*task.Config, error) {
-			return &task.Config{Source: task.Source{LocalPath: srcDir}}, nil
-		},
-		ensureRepo: func(_, _, _ string) error { return nil },
-	}
+	cmd := &cmdBatch{dir: batchDir}
 
 	err := cmd.Run(setup.env)
 
@@ -167,7 +143,7 @@ func TestBatchCmd_Run_oneStartFails_runsTheRestAndSavesTheRecord(t *testing.T) {
 func TestBatchCmd_Run_interrupted_stopsRuns(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
-	srcDir := t.TempDir()
+	srcDir := gitRepo(t)
 	batchDir := t.TempDir()
 	testutil.WriteBatchTaskFile(t, batchDir, &task.Config{
 		Name:   "alpha",
@@ -178,13 +154,7 @@ func TestBatchCmd_Run_interrupted_stopsRuns(t *testing.T) {
 	defer cancel()
 	setup.env.SetContext(ctx)
 
-	cmd := &cmdBatch{
-		dir: batchDir,
-		loadConfig: func(string, string) (*task.Config, error) {
-			return &task.Config{Source: task.Source{LocalPath: srcDir}}, nil
-		},
-		ensureRepo: func(_, _, _ string) error { return nil },
-	}
+	cmd := &cmdBatch{dir: batchDir}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Run(setup.env) }()
 
@@ -217,24 +187,15 @@ func TestBatchCmd_Run_interrupted_stopsRuns(t *testing.T) {
 func TestBatchCmd_Run_DoneTask_KeepsRecordAligned(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
-	srcDir := t.TempDir()
-	doneFile := createDoneWorkspaceTask(t, setup)
+	srcDir := gitRepo(t)
+	doneFile := createDoneWorkspaceTask(t, setup, srcDir)
 	batchDir := filepath.Dir(doneFile)
 	testutil.WriteTaskFile(t, filepath.Join(batchDir, "z-beta.yaml"), &task.Config{
 		Name:   "beta",
 		Source: task.Source{LocalPath: srcDir},
 	})
 
-	cmd := &cmdBatch{
-		dir: batchDir,
-		loadConfig: func(taskPath, _ string) (*task.Config, error) {
-			return &task.Config{
-				Name:   filepath.Base(taskPath),
-				Source: task.Source{LocalPath: srcDir},
-			}, nil
-		},
-		ensureRepo: func(_, _, _ string) error { return nil },
-	}
+	cmd := &cmdBatch{dir: batchDir}
 
 	assert.ErrVal(t, cmd.Run(setup.env)).Nil().Fatal()
 
@@ -304,7 +265,7 @@ func TestDiscoverTasks_Empty(t *testing.T) {
 func TestBatchCmd_Run_WithSourceDir(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
-	srcDir := t.TempDir()
+	srcDir := gitRepo(t)
 	setup.env.SetSourceDir(srcDir)
 
 	batchDir := t.TempDir()
@@ -315,16 +276,7 @@ func TestBatchCmd_Run_WithSourceDir(t *testing.T) {
 		Source: task.Source{PromptFile: promptFile},
 	})
 
-	cmd := &cmdBatch{
-		dir: batchDir,
-		loadConfig: func(_, _ string) (*task.Config, error) {
-			return &task.Config{
-				Name:   "light-task",
-				Source: task.Source{},
-			}, nil
-		},
-		ensureRepo: func(_, _, _ string) error { return nil },
-	}
+	cmd := &cmdBatch{dir: batchDir}
 
 	assert.ErrVal(t, cmd.Run(setup.env)).Nil().Fatal()
 	assert.ContainsAll(t, setup.stdout.String(),
