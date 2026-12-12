@@ -14,8 +14,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/google/uuid"
-	"github.com/i-zaitsev/dwoe/internal/namegen"
 	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/template"
 	"github.com/i-zaitsev/dwoe/internal/workspace"
@@ -42,8 +40,7 @@ func (r *Runner) Create(cfg *task.Config) (*Run, error) {
 	}
 	cfg.Name = name
 
-	now := time.Now()
-	rec := r.newRecord(name, now)
+	rec := r.newRecord(name, r.now())
 	files, err := taskFiles(cfg)
 	if err == nil {
 		err = r.populate(rec, cfg, func(dir string) (string, error) {
@@ -134,7 +131,7 @@ func (r *Runner) Refine(ctx context.Context, parentNameOrID, prompt, explicitNam
 		cfg.Name = explicitName
 	}
 
-	rec := r.newRecord(cfg.Name, time.Now())
+	rec := r.newRecord(cfg.Name, r.now())
 	rec.ParentID = parent.ID
 	err = r.populate(rec, &cfg, func(dir string) (string, error) {
 		return parent.BaseRev, workspace.CopyTree(parent.Dir().Work(), dir)
@@ -155,13 +152,13 @@ func (r *Runner) freeName(requested string) (string, error) {
 	for _, rec := range records {
 		taken[rec.Name] = true
 	}
-	return pickName(requested, taken, namegen.Generate), nil
+	return pickName(requested, taken, r.newName), nil
 }
 
 // newRecord returns a pending record with a new ID and its run directory under
 // the data directory.
 func (r *Runner) newRecord(name string, now time.Time) *Record {
-	id := uuid.New().String()
+	id := r.newID()
 	return &Record{
 		ID:        id,
 		Name:      name,

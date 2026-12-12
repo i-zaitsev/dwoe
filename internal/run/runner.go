@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/i-zaitsev/dwoe/internal/namegen"
 	"github.com/i-zaitsev/dwoe/internal/run/rundir"
 	"github.com/i-zaitsev/dwoe/internal/sandbox"
 )
@@ -16,14 +18,47 @@ import (
 // embeds [Viewer] for reading them.
 type Runner struct {
 	*Viewer
-	store Store
-	rt    sandbox.Runtime
+	store   Store
+	rt      sandbox.Runtime
+	now     func() time.Time
+	newID   func() string
+	newName func() string
+}
+
+// Option changes where a [Runner] takes its time, IDs and names from.
+type Option func(*Runner)
+
+// WithClock makes the runner read the time from now.
+func WithClock(now func() time.Time) Option {
+	return func(r *Runner) { r.now = now }
+}
+
+// WithIDs makes the runner take the IDs of new runs from newID.
+func WithIDs(newID func() string) Option {
+	return func(r *Runner) { r.newID = newID }
+}
+
+// WithNames makes the runner take the names of unnamed runs from newName.
+func WithNames(newName func() string) Option {
+	return func(r *Runner) { r.newName = newName }
 }
 
 // NewRunner returns a runner that keeps run directories under dataDir and
-// records in store, and executes runs in rt.
-func NewRunner(dataDir string, store Store, rt sandbox.Runtime) *Runner {
-	return &Runner{Viewer: NewViewer(dataDir, store), store: store, rt: rt}
+// records in store, and executes runs in rt. Without options it uses the
+// system clock, random IDs and generated names.
+func NewRunner(dataDir string, store Store, rt sandbox.Runtime, opts ...Option) *Runner {
+	r := &Runner{
+		Viewer:  NewViewer(dataDir, store),
+		store:   store,
+		rt:      rt,
+		now:     time.Now,
+		newID:   func() string { return uuid.New().String() },
+		newName: namegen.Generate,
+	}
+	for _, opt := range opts {
+		opt(r)
+	}
+	return r
 }
 
 // load returns the stored record of the run id with its task, without

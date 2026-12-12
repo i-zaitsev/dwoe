@@ -69,6 +69,7 @@ func (c *cmdRun) Run(e *cli.Env) error {
 	taskCfg, err := task.Load(c.taskPath, global,
 		task.WithFallbackSourceDir(e.SourceDir()),
 		task.WithModel(e.Model()),
+		task.WithProvider(e.Provider()),
 	)
 	if err != nil {
 		return cmd.ScopedError(c, fmt.Errorf("load config: %w", err))

@@ -42,7 +42,7 @@ func (r *Runner) Start(ctx context.Context, id string) error {
 		return fmt.Errorf("start: %w", err)
 	}
 
-	now := time.Now()
+	now := r.now()
 	errUpdate := r.store.Update(id, func(rec *Record) error {
 		return rec.Start(spec.Name, now)
 	})
@@ -73,7 +73,7 @@ func (r *Runner) Stop(ctx context.Context, id string, timeout time.Duration) err
 		return r.Settle(ctx, id)
 	}
 
-	now := time.Now()
+	now := r.now()
 	errUpdate := r.store.Update(id, func(rec *Record) error {
 		rec.Stop(now)
 		return nil
@@ -93,7 +93,8 @@ func (r *Runner) Stop(ctx context.Context, id string, timeout time.Duration) err
 
 // Wait blocks until the sandbox of the run id exits, records the outcome, and
 // returns the exit code. For a run that is no longer running it returns the
-// stored exit code or an error if none was recorded.
+// stored exit code or an error if none was recorded. A run whose sandbox is
+// gone is settled first, so an exit code left in the run directory counts.
 func (r *Runner) Wait(ctx context.Context, id string) (int, error) {
 	slog.Info("run: wait", "id", id)
 	rec, err := r.store.Load(id)
@@ -106,6 +107,9 @@ func (r *Runner) Wait(ctx context.Context, id string) (int, error) {
 
 	code, err := r.rt.Wait(ctx, rec.Sandbox)
 	if errors.Is(err, sandbox.ErrNotFound) {
+		if errSettle := r.Settle(ctx, id); errSettle != nil {
+			slog.Warn("run: settle after wait", "id", id, "err", errSettle)
+		}
 		if stored, errLoad := r.store.Load(id); errLoad == nil {
 			return storedExit(stored)
 		}
@@ -113,7 +117,7 @@ func (r *Runner) Wait(ctx context.Context, id string) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("wait: %w", err)
 	}
-	if _, errFinish := r.finish(rec, code, time.Now()); errFinish != nil {
+	if _, errFinish := r.finish(rec, code, r.now()); errFinish != nil {
 		slog.Error("run: save finished state", "id", id, "err", errFinish)
 	}
 	return code, nil

@@ -8,9 +8,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"sync"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/i-zaitsev/dwoe/internal/run"
+	"github.com/i-zaitsev/dwoe/internal/sandbox"
 )
 
 // Env is a command execution environment.
@@ -35,6 +39,14 @@ type Env struct {
 	noProxy   bool
 	newViewer func() *run.Viewer
 	newRunner func() (*run.Runner, error)
+	// newRuntime, now, newID and newName replace the Docker runtime, the
+	// system clock, random IDs and generated names when they are set.
+	newRuntime func() (sandbox.Runtime, error)
+	now        func() time.Time
+	newID      func() string
+	newName    func() string
+	getenv     func(string) string
+	provider   string
 }
 
 // NewEnv creates an Env that writes to the given stdout and stderr writers.
@@ -43,6 +55,7 @@ func NewEnv(wOut, wErr io.Writer) *Env {
 		stdout: wOut,
 		stderr: wErr,
 		ctx:    context.Background(),
+		getenv: os.Getenv,
 	}
 }
 
@@ -132,4 +145,66 @@ func (e *Env) SetNewViewer(fn func() *run.Viewer) {
 // SetNewRunner replaces the factory function used to create a runner.
 func (e *Env) SetNewRunner(fn func() (*run.Runner, error)) {
 	e.newRunner = fn
+}
+
+// SetGetenv replaces the function that reads environment variables.
+func (e *Env) SetGetenv(getenv func(string) string) {
+	e.getenv = getenv
+}
+
+// Provider returns the global provider for tasks that name none.
+func (e *Env) Provider() string { return e.provider }
+
+// SetProvider sets the global provider for tasks that name none.
+func (e *Env) SetProvider(v string) { e.provider = v }
+
+// SetNewRuntime replaces the Docker runtime of the runners that [Run] creates.
+func (e *Env) SetNewRuntime(fn func() (sandbox.Runtime, error)) {
+	e.newRuntime = fn
+}
+
+// SetClock replaces the system clock.
+func (e *Env) SetClock(now func() time.Time) {
+	e.now = now
+}
+
+// SetIDs replaces the source of the IDs of new runs and batches.
+func (e *Env) SetIDs(newID func() string) {
+	e.newID = newID
+}
+
+// SetNames replaces the source of the names of unnamed runs.
+func (e *Env) SetNames(newName func() string) {
+	e.newName = newName
+}
+
+// Now returns the current time of the env.
+func (e *Env) Now() time.Time {
+	if e.now != nil {
+		return e.now()
+	}
+	return time.Now()
+}
+
+// NewID returns a new ID for a run or a batch.
+func (e *Env) NewID() string {
+	if e.newID != nil {
+		return e.newID()
+	}
+	return uuid.New().String()
+}
+
+// runOptions returns the runner options for the sources that are set.
+func (e *Env) runOptions() []run.Option {
+	var opts []run.Option
+	if e.now != nil {
+		opts = append(opts, run.WithClock(e.now))
+	}
+	if e.newID != nil {
+		opts = append(opts, run.WithIDs(e.newID))
+	}
+	if e.newName != nil {
+		opts = append(opts, run.WithNames(e.newName))
+	}
+	return opts
 }

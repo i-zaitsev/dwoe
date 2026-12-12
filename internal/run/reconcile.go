@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/i-zaitsev/dwoe/internal/sandbox"
 )
@@ -37,7 +36,7 @@ func (r *Runner) Settle(ctx context.Context, id string) error {
 		return fmt.Errorf("settle: %w", errAsk)
 	}
 
-	now := time.Now()
+	now := r.now()
 	switch act {
 	case actFinish:
 		slog.Info("run: settle finished", "id", id, "code", code)

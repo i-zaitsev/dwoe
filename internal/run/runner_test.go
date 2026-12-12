@@ -7,6 +7,7 @@ package run_test
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/dwoe/internal/sandbox"
+	"github.com/i-zaitsev/dwoe/internal/state"
 	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/testutil"
 	"github.com/i-zaitsev/pkg/assert"
@@ -46,6 +48,32 @@ func TestRunner_Create(t *testing.T) {
 	assert.Eq(t, f.stored(t, r.ID).BaseRev, r.BaseRev)
 	assert.Eq(t, mustGit(t, "-C", r.Dir().Work(), "ls-files"), "CLAUDE.md\nmain.go")
 	assert.Eq(t, mustGit(t, "-C", r.Dir().Work(), "status", "--porcelain"), "")
+}
+
+func TestRunner_injectedSources_setTimeIDAndName(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	dataDir := t.TempDir()
+	store := state.NewStore(dataDir)
+	rt := sandbox.NewLocalRuntime(func(context.Context, sandbox.Spec, io.Writer) int { return 0 })
+	runner := run.NewRunner(dataDir, store, rt,
+		run.WithClock(func() time.Time { return at }),
+		run.WithIDs(func() string { return "id-1" }),
+		run.WithNames(func() string { return "fixed-name" }),
+	)
+
+	r, err := runner.Create(testTask(&task.Config{Source: task.Source{LocalPath: t.TempDir()}}))
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.ErrVal(t, runner.Start(context.Background(), r.ID)).Nil().Fatal()
+	_, err = runner.Wait(context.Background(), r.ID)
+	assert.ErrVal(t, err).Nil().Fatal()
+
+	rec, err := store.Load("id-1")
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Eq(t, rec.Name, "fixed-name")
+	assert.True(t, rec.CreatedAt.Equal(at))
+	assert.True(t, rec.StartedAt.Equal(at))
+	assert.True(t, rec.FinishedAt.Equal(at))
 }
 
 func TestRunner_Create_duplicateName_getsSuffix(t *testing.T) {
@@ -240,6 +268,21 @@ func TestRunner_Wait_afterSettle_returnsStoredCode(t *testing.T) {
 
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Eq(t, code, 3)
+}
+
+func TestRunner_Wait_sandboxGone_usesTheExitFile(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	rec := f.seed(t, "ws-1", run.StatusRunning)
+	rec.Sandbox = "gone-box"
+	assert.ErrVal(t, f.store.Save(rec)).Nil().Fatal()
+	writeExit(t, rec, 0)
+
+	code, err := f.runner.Wait(context.Background(), "ws-1")
+
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Eq(t, code, 0)
+	assert.Eq(t, f.stored(t, "ws-1").Status, run.StatusCompleted)
 }
 
 func TestRunner_Wait_neverStarted_fails(t *testing.T) {

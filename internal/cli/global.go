@@ -6,12 +6,14 @@ package cli
 
 import (
 	"flag"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 
 	logpkg "github.com/i-zaitsev/dwoe/internal/log"
+	"github.com/i-zaitsev/dwoe/internal/task/provider"
 )
 
 const Prog = "dwoe"
@@ -27,17 +29,49 @@ type GlobalFlags struct {
 	model     string        // model overrides agent.model when not set in a task
 	taskName  string        // taskName overrides the auto-generated workspace name
 	noProxy   bool          // noProxy disables the proxy container
+	runtime   string        // runtime selects where runs execute: docker or local
+	provider  string        // provider sets agent.provider when not set in a task
 }
 
-// parseGlobalFlags is executed before the subcommand is parsed.
-func parseGlobalFlags(args []string) (*GlobalFlags, []string, error) {
+// Names of the environment variables that set the defaults of global flags,
+// and the values of the runtime flag.
+const (
+	envDataDir  = "DWOE_DATADIR"
+	envRuntime  = "DWOE_RUNTIME"
+	envProvider = "DWOE_PROVIDER"
+	envLogLevel = "DWOE_LOGLEVEL"
+
+	runtimeDocker = "docker"
+	runtimeLocal  = "local"
+)
+
+// parseGlobalFlags is executed before the subcommand is parsed. The data
+// directory, the runtime and the provider take their defaults from the
+// environment, read with getenv. A flag wins over the environment.
+func parseGlobalFlags(args []string, getenv func(string) string) (*GlobalFlags, []string, error) {
+	dataDir := getenv(envDataDir)
+	if dataDir == "" {
+		dataDir = defaultDataDir()
+	}
+	runtime := getenv(envRuntime)
+	if runtime == "" {
+		runtime = runtimeDocker
+	}
+
 	var flags GlobalFlags
 	flags.logLevel = logLevelParam(slog.LevelInfo)
+	if level := getenv(envLogLevel); level != "" {
+		if err := flags.logLevel.Set(level); err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", envLogLevel, err)
+		}
+	}
 	fs := flag.NewFlagSet(Prog, flag.ContinueOnError)
 
 	fs.Usage = func() { /* do not print anything by default */ }
 
-	fs.StringVar(&flags.dataDir, "datadir", defaultDataDir(), "directory with workspace metadata")
+	fs.StringVar(&flags.dataDir, "datadir", dataDir, "directory with workspace metadata")
+	fs.StringVar(&flags.runtime, "runtime", runtime, "where runs execute (docker, local)")
+	fs.StringVar(&flags.provider, "provider", getenv(envProvider), "default provider for tasks")
 	fs.StringVar(&flags.logFile, "logfile", "", "write JSON logs to file")
 	fs.Var(&flags.logLevel, "loglevel", "log level (debug, info, warn, error)")
 	fs.Var(&flags.logFormat, "logfmt", "log output format (JSON or text)")
@@ -55,6 +89,12 @@ func parseGlobalFlags(args []string) (*GlobalFlags, []string, error) {
 
 	if help {
 		return nil, nil, flag.ErrHelp
+	}
+	if flags.runtime != runtimeDocker && flags.runtime != runtimeLocal {
+		return nil, nil, fmt.Errorf("--runtime: unknown runtime %q", flags.runtime)
+	}
+	if _, err := provider.ParseName(flags.provider); err != nil {
+		return nil, nil, fmt.Errorf("--provider: %w", err)
 	}
 
 	return &flags, fs.Args(), nil

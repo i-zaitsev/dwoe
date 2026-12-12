@@ -20,8 +20,10 @@ import (
 	"github.com/i-zaitsev/dwoe/internal/docker"
 	logpkg "github.com/i-zaitsev/dwoe/internal/log"
 	"github.com/i-zaitsev/dwoe/internal/run"
+	"github.com/i-zaitsev/dwoe/internal/sandbox"
 	"github.com/i-zaitsev/dwoe/internal/state"
 	"github.com/i-zaitsev/dwoe/internal/task"
+	"github.com/i-zaitsev/dwoe/internal/task/provider"
 	"github.com/i-zaitsev/dwoe/internal/version"
 	"github.com/i-zaitsev/pkg/cmd"
 )
@@ -55,7 +57,7 @@ func RegisterCommands(r map[string]Command) {
 // The Env decouples command execution from stdio, context and the run viewer and runner.
 // These parameters depend on the requirements and can be configured before execution.
 func Run(env *Env, args []string) error {
-	global, rest, err := parseGlobalFlags(args)
+	global, rest, err := parseGlobalFlags(args, env.getenv)
 	if errors.Is(err, flag.ErrHelp) {
 		printUsage(env)
 		return nil
@@ -93,6 +95,10 @@ func Run(env *Env, args []string) error {
 	env.noProxy = global.noProxy
 	env.model = global.model
 	env.taskName = global.taskName
+	env.provider = global.provider
+	if errTest := env.useTestSources(global.dataDir); errTest != nil {
+		return errTest
+	}
 
 	configPath, errInit := task.InitGlobal(env.dataDir)
 
@@ -119,8 +125,21 @@ func Run(env *Env, args []string) error {
 	env.newViewer = func() *run.Viewer {
 		return run.NewViewer(global.dataDir, store)
 	}
+	newRuntime := env.newRuntime
+	switch {
+	case newRuntime != nil:
+	case global.runtime == runtimeLocal:
+		local := sandbox.NewHostRuntime(onlyNoop, env.Now)
+		newRuntime = func() (sandbox.Runtime, error) { return local, nil }
+	default:
+		newRuntime = newDockerRuntime
+	}
 	env.newRunner = func() (*run.Runner, error) {
-		return newDockerRunner(global.dataDir, store)
+		rt, errRuntime := newRuntime()
+		if errRuntime != nil {
+			return nil, errRuntime
+		}
+		return run.NewRunner(global.dataDir, store, rt, env.runOptions()...), nil
 	}
 
 	if len(rest) == 0 {
@@ -195,6 +214,8 @@ func buildUsage() string {
 	buf.WriteString("\t--model <model>     Default model for tasks\n")
 	buf.WriteString("\t--taskname <name>   Override workspace name\n")
 	buf.WriteString("\t--noproxy           Disable proxy container\n")
+	buf.WriteString("\t--provider <name>   Default provider for tasks: anthropic, openai, noop\n")
+	buf.WriteString("\t--runtime <name>    Where runs execute: docker (default), local\n")
 	buf.WriteString("\nCommands:\n")
 
 	buf.WriteString(cmd.Usage(slices.Collect(maps.Values(registry))...))
@@ -212,8 +233,17 @@ func printCmdUsage(env *Env, c Command) {
 	env.Print("%s\n", c.Desc())
 }
 
-// newDockerRunner creates a runner that executes runs in Docker.
-func newDockerRunner(dataDir string, store run.Store) (*run.Runner, error) {
+// onlyNoop accepts the specs of the noop provider. The local runtime has no
+// isolation, so it must not run a real agent.
+func onlyNoop(spec sandbox.Spec) error {
+	if spec.Env["AGENT_PROVIDER"] != provider.ModelProviderNoop.String() {
+		return errors.New("the local runtime has no isolation and only runs the noop provider")
+	}
+	return nil
+}
+
+// newDockerRuntime returns a runtime that executes runs in Docker.
+func newDockerRuntime() (sandbox.Runtime, error) {
 	client, err := docker.NewClient()
 	if err != nil {
 		return nil, fmt.Errorf("cannot create docker client: %w", err)
@@ -222,5 +252,5 @@ func newDockerRunner(dataDir string, store run.Store) (*run.Runner, error) {
 		_ = client.Close()
 		return nil, fmt.Errorf("cannot connect to Docker: %w", err)
 	}
-	return run.NewRunner(dataDir, store, docker.NewRuntime(client)), nil
+	return docker.NewRuntime(client), nil
 }
