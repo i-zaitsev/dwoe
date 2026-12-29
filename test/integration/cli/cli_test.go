@@ -156,9 +156,10 @@ func TestCLI_PatchesAndCollectAfterRun(t *testing.T) {
 		t.Log("applied", name)
 	}
 
-	out = runCLI(t, cliArgs(dataDir, "collect", "--dir", outDir, id)...)
+	filesDir := t.TempDir()
+	out = runCLI(t, cliArgs(dataDir, "collect", "--dir", filesDir, id)...)
 	assert.Contains(t, out, "Copied 3 file(s) of collect-src")
-	copied := filepath.Join(outDir, "collect-src")
+	copied := filepath.Join(filesDir, "collect-src")
 	entries, err := os.ReadDir(copied)
 	assert.ErrVal(t, err).Nil().Fatal()
 	var names []string
@@ -174,7 +175,7 @@ func TestCLI_PatchesAndCollectAfterRun(t *testing.T) {
 	}{
 		{name: "patches", args: []string{"patches", "--dir", outDir, id}, want: "exists. Nothing written."},
 		{name: "patches_mbox", args: []string{"patches", "--dir", outDir, "--mbox", id}, want: "exists. Nothing written."},
-		{name: "collect", args: []string{"collect", "--dir", outDir, id}, want: "exists. Nothing written."},
+		{name: "collect", args: []string{"collect", "--dir", filesDir, id}, want: "exists. Nothing written."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

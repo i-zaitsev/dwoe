@@ -91,7 +91,7 @@ Commands:
 * The patches are never applied by `dwoe`: use `git am` to apply them to a repository.
 * Use `dwoe collect <name|id>` to copy the files of a worker, committed or not, into a new folder `./<name>`. It runs no git and leaves out only `.git`, links and special files.
 * `collect` deletes nothing: a copy that fails leaves what it copied, and a workspace without files gives an empty folder.
-* Both take `--batch ID` for all workers of a batch, and `--dir DIR` for another place than the current folder.
+* Both take `--batch ID` for all workers of a batch, and `--dir DIR` for another output directory.
 
 Which one to use:
 * `patches` to continue a git repository with the commits of a worker
