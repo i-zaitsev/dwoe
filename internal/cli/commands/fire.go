@@ -37,7 +37,7 @@ func newCmdFire() *cmdFire {
 }
 
 func (c *cmdFire) Name() string { return "fire" }
-func (c *cmdFire) Desc() string { return "Quick-start workspace from repo" }
+func (c *cmdFire) Desc() string { return "Quick-start a workspace from a repo, or empty without one" }
 func (c *cmdFire) Args() string { return "[--repo <url|path>] --do <prompt> | --work <path> [flags]" }
 
 func (c *cmdFire) Parse(args []string) error {

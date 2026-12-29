@@ -8,6 +8,7 @@ A simple CLI tool for running autonomous agents in isolated Docker containers.
 
 - Go 1.25+
 - Docker
+- Git on the host
 
 ## Quick Start
 
@@ -21,11 +22,23 @@ make build
 # or install system-wide
 # make install
 bin/dwoe fire --repo=/path/to/src --do="create a new package to format time"
+# or start from an empty workspace, without a source
+bin/dwoe fire --do="write a spec for a time formatter"
 ```
 
-The `fire` command launches a container, mounts the input folder, and runs an agentic loop to implement the
-requirements in the prompt. There is the `--work` flag to define a prompt file. See other sections for more
-commands. Check out the [examples](examples) folder to see more use cases.
+The `fire` command launches a container with a workspace of its own, and runs an agentic loop to implement the
+requirements in the prompt. There is the `--work` flag to define a prompt file. Without `--repo`, the workspace
+starts empty. See other sections for more commands. Check out the [examples](examples) folder to see more use cases.
+
+## Sources and Names
+
+* A local source must be a git repository with a commit. The worker gets a clone and sees the last commit, never
+  uncommitted or untracked files.
+* `dwoe refine` continues from the commits of the parent: what the parent did not commit is not carried over. The
+  child gets a name of its own, the name of the parent with a `-N` suffix, for example `go-hello-1`.
+* Run names and batch IDs use letters, digits, dot, underscore and dash, and have at most 40 characters.
+* Do not open a workspace folder in a shell or an editor, because the agent wrote its git config there:
+  `dwoe collect` gives a copy without it.
 
 ## Usage
 
@@ -52,7 +65,7 @@ Commands:
   collect  [--dir DIR] <name|id> | --batch ID                           Copy the files of a run into a new folder
   create   <task.yaml>                                                  Create workspace from config
   destroy  <name|id>                                                    Remove workspace
-  fire     [--repo <url|path>] --do <prompt> | --work <path> [flags]    Quick-start workspace from repo
+  fire     [--repo <url|path>] --do <prompt> | --work <path> [flags]    Quick-start a workspace from a repo, or empty without one
   inspect  <name|id>                                                    Show detailed workspace info
   list     [--format FMT]                                               List workspaces
   logs     <name|id>                                                    Show workspace logs
@@ -64,7 +77,7 @@ Commands:
   stop     <name|id>                                                    Stop running workspace
   sync     [name|id]                                                    Record the outcome of finished workspaces
   version                                                               Show version
-  web      [--addr HOST:PORT | --host HOST --port PORT] [--ui-dir DIR]  Start web dashboard (works without Docker)
+  web      [--addr HOST:PORT | --host HOST --port PORT] [--ui-dir DIR]  Start web dashboard
 ```
 
 ## Features
@@ -73,10 +86,16 @@ Commands:
 * Use `dwoe inspect <name|id>` to get information about the worker.
 * Use `dwoe sync` to record the outcome of workers that finished while nothing was attached to them, for example after `fire` or `run --detach`.
 * The `list`, `status`, `inspect`, `logs`, `patches`, `collect`, and `web` commands only read the data directory. They work without Docker and never change a worker.
-* The `refine` command syncs its own worker first, and declines one that is still running. `patches` declines a worker that is still running.
-* Use `dwoe patches <name|id>` to get the commits of a worker as patch files in a new folder `./patches/<name>`, or as one new file with `--mbox`. An existing folder or file is never touched.
+* The `refine` command syncs its own worker first, and declines one that is still running. `patches` and `collect` decline a worker that is still running.
+* Use `dwoe patches <name|id>` to get the commits of a worker as patch files in a new folder `./patches/<name>`, or as one new file with `--mbox`. It exports commits only. An existing folder or file is never touched.
 * The patches are never applied by `dwoe`: use `git am` to apply them to a repository.
 * Use `dwoe collect <name|id>` to copy the files of a worker, committed or not, into a new folder `./<name>`. It runs no git and leaves out only `.git`, links and special files.
+* `collect` deletes nothing: a copy that fails leaves what it copied, and a workspace without files gives an empty folder.
+* Both take `--batch ID` for all workers of a batch, and `--dir DIR` for another place than the current folder.
+
+Which one to use:
+* `patches` to continue a git repository with the commits of a worker
+* `collect` for new files, for example after a run without a source, and whenever `patches` refuses
 
 Each `dwoe fire|run` starts two containers:
 * The one with the agentic loop implementing the task, and
@@ -120,7 +139,7 @@ The file format:
 ```yaml
 name: my-task
 source:
-  local_path: ./repo
+  local_path: ./repo        # a git repository with a commit, or repo: <url>
   prompt_file: ./prompt.md
 agent:
   provider: anthropic
@@ -136,6 +155,8 @@ resources:
   cpu: "2"
   memory: "4G"
 ```
+
+A run without a source has `source: {empty: true}` in place of `local_path` or `repo`.
 
 ## Web Dashboard
 
@@ -158,8 +179,9 @@ Templates and static files are embedded in the binary. Use `--ui-dir pkg/hio/ui`
 
 ## Examples
 
-See [`examples/`](examples) for example projects covering quick start, single tasks, batch runs, patch collection,
-batch-and-merge workflows, and custom prompts. Each one has a test that runs its commands and checks the output.
+See [`examples/`](examples) for example projects covering quick start, single tasks, batch runs, patch export,
+batch-and-merge workflows, custom prompts, and the files of a run without a source. Each one has a test that runs its
+commands and checks the output.
 
 > Note that the folder uses [Go testable examples](https://go.dev/blog/examples) and can be executed with `go test`.
 
@@ -174,8 +196,11 @@ A runtime decides where the agent command of a run executes. `--runtime` and `DW
 
 With the `noop` provider, the host runtime needs no Docker and no model, which suits trying out commands and tests:
 ```bash
-dwoe --runtime host --provider noop fire --repo . --do "say ok"
+dwoe --runtime host --provider noop fire --do "say ok"
+dwoe collect 00000001
 ```
+
+`patches` and `collect` only read the data directory, so they work the same for runs of either runtime.
 
 The `noop` provider prints its prompt and commits one file. Each run records the runtime that started it, and
 `dwoe list` shows it in the column `RUNTIME`. The runtimes do not see the sandboxes of each other, so give host runs a

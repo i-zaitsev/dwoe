@@ -78,3 +78,16 @@ func destroyAll(t *testing.T, dataDir string) {
 func cliArgs(dataDir string, args ...string) []string {
 	return append([]string{"--datadir", dataDir, "--loglevel", "error"}, args...)
 }
+
+// runCLIFail runs the binary, expects it to fail, and returns its stderr.
+func runCLIFail(t *testing.T, args ...string) string {
+	t.Helper()
+	cmd := exec.Command(binaryPath, args...)
+	var outBuf, errBuf strings.Builder
+	cmd.Stdout = &outBuf
+	cmd.Stderr = &errBuf
+	if err := cmd.Run(); err == nil {
+		t.Fatalf("want an error\nstdout: %s\nstderr: %s", outBuf.String(), errBuf.String())
+	}
+	return errBuf.String()
+}

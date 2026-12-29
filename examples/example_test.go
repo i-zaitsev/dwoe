@@ -193,7 +193,7 @@ func Example_batchParallel() {
 	// Only commits are exported. For files that were not committed: dwoe collect --batch 00000004-0000-4000-8000-000000000000
 }
 
-func Example_collectPatches() {
+func Example_patches() {
 	x := newExample("05-collect-patches")
 
 	x.dwoe("run", "-d", "task.yaml")
@@ -229,6 +229,9 @@ func Example_batchAndMerge() {
 
 	x.dwoe("batch", ".")
 	x.dwoe("patches", "--batch", "00000003-0000-4000-8000-000000000000", "--dir", "./repo/patches")
+	x.git("repo", "add", "patches")
+	x.git("repo", "-c", "user.name=Owner", "-c", "user.email=owner@test.dev", "commit", "--quiet", "-m", "Add the patches of the batch")
+	x.maskHead("repo")
 	x.dwoe("fire", "--repo", "./repo", "--batch", "00000003-0000-4000-8000-000000000000", "--do", "Apply the patches and commit the merged result.")
 	x.dwoe("patches", "--batch", "00000003-0000-4000-8000-000000000000", "--dir", "./merged")
 	// Unordered output:
@@ -260,10 +263,12 @@ func Example_batchAndMerge() {
 	//
 	// Wrote 2 of 2 into ./repo/patches
 	// Only commits are exported. For files that were not committed: dwoe collect --batch 00000003-0000-4000-8000-000000000000
+	// $ git add patches
+	// $ git -c user.name=Owner -c user.email=owner@test.dev commit --quiet -m Add the patches of the batch
 	// $ dwoe fire --repo ./repo --batch 00000003-0000-4000-8000-000000000000 --do Apply the patches and commit the merged result.
 	// Started workspace: super-crisp-lobster
 	// - ID: 00000004-0000-4000-8000-000000000000
-	// - Starts from: 782b8a6 of <out>/06-batch-and-merge/project/repo
+	// - Starts from: <sha> of <out>/06-batch-and-merge/project/repo
 	// - Batch: 00000003-0000-4000-8000-000000000000
 	// View logs: dwoe logs 00000004-0000-4000-8000-000000000000
 	// $ dwoe patches --batch 00000003-0000-4000-8000-000000000000 --dir ./merged
@@ -311,6 +316,28 @@ func Example_customPrompt() {
 	// noop agent: You are working on a Go CLI tool. Read main.go to understand the current code. Add a --name flag that customizes the greeting. Add tests. Run go test ./... and commit.
 	//
 	// noop agent: committed NOOP.md
+}
+
+func Example_collectFiles() {
+	x := newExample("08-collect-files")
+
+	x.dwoe("fire", "--do", "write a spec")
+	x.dwoe("collect", "00000001")
+	x.ls("witty-crisp-shark")
+	x.dwoe("collect", "00000001")
+	// Output:
+	// $ dwoe fire --do write a spec
+	// Started workspace: witty-crisp-shark
+	// - ID: 00000001-0000-4000-8000-000000000000
+	// - Starts from: b51b6fc
+	// View logs: dwoe logs 00000001-0000-4000-8000-000000000000
+	// $ dwoe collect 00000001
+	// Copied 1 file(s) of witty-crisp-shark to ./witty-crisp-shark
+	// $ ls -A witty-crisp-shark
+	// NOOP.md
+	// $ dwoe collect 00000001
+	// error: collect: ./witty-crisp-shark exists. Nothing written. Move it away or pass --dir.
+	// (exit status 1)
 }
 
 func Example_refine() {
@@ -412,6 +439,7 @@ type example struct {
 	root string
 	dir  string
 	data string
+	shas []string
 }
 
 // newExample makes a fresh out/<project> with a copy of testdata/<project> in
@@ -529,6 +557,24 @@ func (x *example) git(sub string, args ...string) {
 	x.show("git", args, cmd)
 }
 
+// maskHead makes the head commit of the repository in the folder sub show as
+// <sha>, for a commit without a fixed date whose hash differs on every run.
+func (x *example) maskHead(sub string) {
+	cmd := exec.Command("git", "rev-parse", "HEAD")
+	cmd.Dir = filepath.Join(x.dir, sub)
+	out, err := cmd.Output()
+	check(err)
+	x.shas = append(x.shas, strings.TrimSpace(string(out)))
+}
+
+// ls lists the entries of the folder sub of the project, hidden ones too.
+func (x *example) ls(sub string) {
+	args := []string{"-A", sub}
+	cmd := exec.Command("ls", args...)
+	cmd.Dir = x.dir
+	x.show("ls", args, cmd)
+}
+
 // show runs cmd and prints its command line, its output and a failure.
 // The output folder is printed as <out>, and spaces at line ends are dropped,
 // because an Output comment in example tests cannot hold them.
@@ -546,7 +592,12 @@ func (x *example) show(name string, args []string, cmd *exec.Cmd) {
 }
 
 func (x *example) stripRoot(text string) string {
-	return strings.ReplaceAll(text, x.root, "<out>")
+	text = strings.ReplaceAll(text, x.root, "<out>")
+	for _, sha := range x.shas {
+		text = strings.ReplaceAll(text, sha, "<sha>")
+		text = strings.ReplaceAll(text, sha[:7], "<sha>")
+	}
+	return text
 }
 
 func check(err error) {

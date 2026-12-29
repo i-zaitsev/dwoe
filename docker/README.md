@@ -49,8 +49,11 @@ runs an agentic loop. The only requirements are:
 
 * The image must have an entrypoint that runs the agent. The agent command built by `dwoe` is passed as the container
   arguments; an entrypoint with its own loop can ignore it
-* `/workspace` is mounted with the source code (read-write)
+* `/workspace` is mounted with a clone of the source code (read-write)
 * `/logs` is mounted for log output (read-write)
+* `/task` holds the prompt file and the spec file of the task (read-only)
+* The guidelines of `dwoe` are mounted in the home folder of the agent, `/home/agent/.claude/CLAUDE.md` and
+  `/home/agent/.codex/AGENTS.md` (read-only), and for Claude the settings file `/home/agent/.claude/settings.json`
 * The entrypoint should write its output to `/logs/container.log` and its exit code to `/logs/exit_code`. Without
   them, the logs and the result show up only after `dwoe sync`
 

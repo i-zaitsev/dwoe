@@ -7,6 +7,7 @@ Each example demonstrates a different way to use `dwoe`.
 ## Usage Examples
 
 * The example projects are in `testdata`
+* Before the first command, the test makes the source folder of a project (`repo` or `src`) a git repository with one commit
 * Each one has a test in `example_test.go`
 * The test runs the commands with the `dwoe` binary and checks what they print
 
@@ -15,10 +16,11 @@ Each example demonstrates a different way to use `dwoe`.
 | 1 | `testdata/01-fire-quickstart/` | `Example_fireQuickstart`           | Quickest start: one command, minimal config    |
 | 2 | `testdata/02-single-task/`     | `Example_singleTask`               | Full task.yaml config with a Go project        |
 | 3 | `testdata/03-python-task/`     | `Example_pythonTask`               | Detached run, then `sync`                      |
-| 4 | `testdata/04-batch-parallel/`  | `Example_batchParallel`            | Three tasks in parallel, collected as patches  |
-| 5 | `testdata/05-collect-patches/` | `Example_collectPatches`           | Collect patch files or mbox, apply with git am |
-| 6 | `testdata/06-batch-and-merge/` | `Example_batchAndMerge`            | Parallel tasks, patches, then a merge agent    |
+| 4 | `testdata/04-batch-parallel/`  | `Example_batchParallel`            | Three tasks in parallel, exported as patches   |
+| 5 | `testdata/05-collect-patches/` | `Example_patches`                  | Patch files or mbox, applied with git am       |
+| 6 | `testdata/06-batch-and-merge/` | `Example_batchAndMerge`            | Parallel tasks, committed patches, then merge  |
 | 7 | `testdata/07-custom-prompt/`   | `Example_customPrompt`             | Inline prompt, `create` and `start`            |
+| 8 | `testdata/08-collect-files/`   | `Example_collectFiles`             | A run without a source, its files collected    |
 | 9 | `testdata/09-codex/`           | (none: needs Docker and a key)     | OpenAI Codex provider, see below               |
 
 More flows on the same projects:
@@ -98,7 +100,7 @@ The location of workspaces can be changed with the `--datadir` flag.
 
 ## Commands: `run` vs `fire`
 
-* `fire` is the quick entry point requiring a repo and task file (`--work`) or an inline prompt (`--do`)
+* `fire` is the quick entry point: an optional repo (`--repo`, without it the workspace starts empty) and a task file (`--work`) or an inline prompt (`--do`)
 * `run` takes a full `task.yaml` for complete control over image, model, resources, proxy, and environment
 
 ## Resuming a Task

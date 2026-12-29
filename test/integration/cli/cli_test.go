@@ -115,7 +115,7 @@ func TestCLI_Batch(t *testing.T) {
 	dataDir := t.TempDir()
 	t.Cleanup(func() { destroyAll(t, dataDir) })
 
-	srcDir := t.TempDir()
+	srcDir := testutil.GitRepo(t, nil)
 	batchDir := t.TempDir()
 	writeBatchTaskYAML(t, batchDir, "alpha", basicImage, srcDir)
 	writeBatchTaskYAML(t, batchDir, "beta", basicImage, srcDir)
@@ -125,14 +125,16 @@ func TestCLI_Batch(t *testing.T) {
 	assert.ContainsAll(t, out, "discovered 2 task(s)", "Batch ID:", "Summary: 2 total, 2 completed, 0 failed")
 }
 
-// Runs a task that produces commits inside the container, exports them as
-// patch files and as an mbox file, and applies both forms with git am, which
-// is the step that dwoe leaves to the user.
-func TestCLI_PatchesAfterRun(t *testing.T) {
+// Runs a task that produces commits inside the container. patches exports them
+// as patch files and as an mbox file, and git am applies both forms on the
+// start commit, which is the step that dwoe leaves to the user. collect copies
+// the tree of the workspace without .git. A second call of each stops.
+func TestCLI_PatchesAndCollectAfterRun(t *testing.T) {
 	dataDir := t.TempDir()
 	t.Cleanup(func() { destroyAll(t, dataDir) })
 
-	taskFile := writeTaskYAML(t, t.TempDir(), "collect-src", gitWorkImage, testutil.GitRepo(t, nil))
+	src := testutil.GitRepo(t, map[string]string{"README.md": "source\n"})
+	taskFile := writeTaskYAML(t, t.TempDir(), "collect-src", gitWorkImage, src)
 	out := runCLI(t, cliArgs(dataDir, "run", taskFile)...)
 	id := parseID(t, out)
 
@@ -148,21 +150,47 @@ func TestCLI_PatchesAfterRun(t *testing.T) {
 	mbox := filepath.Join(outDir, "collect-src.mbox")
 
 	for name, files := range map[string][]string{"patch_files": patches, "mbox": {mbox}} {
-		target := newRepo(t)
+		target := cloneOf(t, src)
 		gitIn(t, target, append([]string{"am"}, files...)...)
-		assert.Contains(t, gitIn(t, target, "log", "--format=%s"), "Add tests")
+		assert.Eq(t, gitIn(t, target, "log", "--format=%s"), "Add tests\nAdd feature\ninitial\n")
 		t.Log("applied", name)
+	}
+
+	out = runCLI(t, cliArgs(dataDir, "collect", "--dir", outDir, id)...)
+	assert.Contains(t, out, "Copied 3 file(s) of collect-src")
+	copied := filepath.Join(outDir, "collect-src")
+	entries, err := os.ReadDir(copied)
+	assert.ErrVal(t, err).Nil().Fatal()
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	assert.NoDiff(t, []string{"README.md", "feature.go", "feature_test.go"}, names)
+
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "patches", args: []string{"patches", "--dir", outDir, id}, want: "exists. Nothing written."},
+		{name: "patches_mbox", args: []string{"patches", "--dir", outDir, "--mbox", id}, want: "exists. Nothing written."},
+		{name: "collect", args: []string{"collect", "--dir", outDir, id}, want: "exists. Nothing written."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Contains(t, runCLIFail(t, cliArgs(dataDir, tt.args...)...), tt.want)
+		})
 	}
 }
 
-// newRepo returns a new repository with one commit, to apply patches to.
-func newRepo(t *testing.T) string {
+// cloneOf returns a clone of the repository src, at its commit, to apply
+// patches to.
+func cloneOf(t *testing.T, src string) string {
 	t.Helper()
 	dir := t.TempDir()
-	gitIn(t, dir, "init", "--quiet", "--initial-branch", "main")
+	gitIn(t, dir, "clone", "--quiet", src, ".")
 	gitIn(t, dir, "config", "user.name", "Test")
 	gitIn(t, dir, "config", "user.email", "test@test.dev")
-	gitIn(t, dir, "commit", "--quiet", "--allow-empty", "-m", "initial")
 	return dir
 }
 
