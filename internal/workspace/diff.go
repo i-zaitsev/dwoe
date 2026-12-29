@@ -6,6 +6,7 @@ package workspace
 
 import (
 	"fmt"
+	"os"
 	"strings"
 )
 
@@ -25,21 +26,27 @@ type CommitInfo struct {
 }
 
 // Changes returns the commits, the stat and the diff of the repository in dir
-// since base. An empty base means the root commit.
+// since base. An empty base means the root commit. It reads the commits from
+// a mirror of dir and runs no git inside dir but the fetch.
 func Changes(dir, base string) (*DiffInfo, error) {
-	base, err := baseOrRoot(dir, base)
+	repo, head, err := mirror(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(repo) }()
+	base, err = baseOrRoot(repo, base, head)
 	if err != nil {
 		return nil, fmt.Errorf("root: %w", err)
 	}
-	logOut, err := wsGit(dir, "log", "--oneline", base+"..HEAD")
+	logOut, err := gitOutput("-C", repo, "log", "--oneline", base+".."+head)
 	if err != nil {
 		return nil, fmt.Errorf("log: %w", err)
 	}
-	stat, err := wsGit(dir, "diff", "--no-ext-diff", "--no-textconv", "--stat", base, "HEAD")
+	stat, err := gitOutput("-C", repo, "diff", "--no-ext-diff", "--no-textconv", "--stat", base, head)
 	if err != nil {
 		return nil, fmt.Errorf("stat: %w", err)
 	}
-	diff, err := wsGit(dir, "diff", "--no-ext-diff", "--no-textconv", base, "HEAD")
+	diff, err := gitOutput("-C", repo, "diff", "--no-ext-diff", "--no-textconv", base, head)
 	if err != nil {
 		return nil, err
 	}

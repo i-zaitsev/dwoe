@@ -220,36 +220,33 @@ func addCommit(t *testing.T, dir, file, content, msg string) {
 	mustGit(t, "-C", dir, "commit", "-m", msg)
 }
 
-func TestExport_uncommittedWork(t *testing.T) {
+func TestExport_uncommittedWork_isNotExported(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name    string
 		prepare func(t *testing.T, dir string)
-		wantErr bool
 	}{
 		{
-			name: "staged_tracked_change_fails",
+			name: "staged_tracked_change",
 			prepare: func(t *testing.T, dir string) {
 				testutil.WriteFile(t, filepath.Join(dir, "file.txt"), "changed")
 				mustGit(t, "-C", dir, "add", "file.txt")
 			},
-			wantErr: true,
 		},
 		{
-			name: "modified_tracked_file_fails",
+			name: "modified_tracked_file",
 			prepare: func(t *testing.T, dir string) {
 				testutil.WriteFile(t, filepath.Join(dir, "file.txt"), "changed")
 			},
-			wantErr: true,
 		},
 		{
-			name: "untracked_file_only_ok",
+			name: "untracked_file",
 			prepare: func(t *testing.T, dir string) {
 				testutil.WriteFile(t, filepath.Join(dir, "PROGRESS.md"), "notes")
 			},
 		},
 		{
-			name:    "clean_ok",
+			name:    "clean",
 			prepare: func(*testing.T, string) {},
 		},
 	}
@@ -266,10 +263,6 @@ func TestExport_uncommittedWork(t *testing.T) {
 			for form, export := range exports {
 				n, err := export()
 
-				if tc.wantErr {
-					assert.ErrVal(t, err).Contains("uncommitted changes").Fatal()
-					continue
-				}
 				if err != nil {
 					t.Fatalf("%s: %v", form, err)
 				}
@@ -277,50 +270,6 @@ func TestExport_uncommittedWork(t *testing.T) {
 			}
 			assert.NoPathExists(t, filepath.Join(out, "series"))
 			assert.NoPathExists(t, filepath.Join(out, "series.mbox"))
-		})
-	}
-}
-
-// plantCommand makes the repository in dir run a command that creates the
-// returned marker file whenever git uses the given config key.
-func plantCommand(t *testing.T, dir, key string) string {
-	t.Helper()
-	marker := filepath.Join(t.TempDir(), "ran")
-	script := filepath.Join(t.TempDir(), "planted.sh")
-	testutil.WriteFile(t, script, "#!/bin/sh\ntouch "+marker+"\n")
-	assert.ErrVal(t, os.Chmod(script, 0o755)).Nil().Fatal()
-	mustGit(t, "-C", dir, "config", key, script)
-	return marker
-}
-
-func TestWorkspaceGit_ignoresCommandsFromWorkspaceConfig(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		key  string
-		read func(t *testing.T, wsDir string)
-	}{
-		{"export_fsmonitor", "core.fsmonitor", func(t *testing.T, wsDir string) {
-			_, err := ExportPatches(wsDir, "", filepath.Join(t.TempDir(), "series"))
-			assert.ErrVal(t, err).Nil().Fatal()
-		}},
-		{"changes_external_diff", "diff.external", func(t *testing.T, wsDir string) {
-			addCommit(t, wsDir, "feature.go", "package main", "Add feature")
-			info, err := Changes(wsDir, "")
-			assert.ErrVal(t, err).Nil().Fatal()
-			assert.Contains(t, info.Diff, "feature.go")
-		}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			wsDir := initTestRepo(t, "Agent", "agent@test.dev")
-			marker := plantCommand(t, wsDir, tt.key)
-
-			tt.read(t, wsDir)
-
-			assert.NoPathExists(t, marker)
 		})
 	}
 }

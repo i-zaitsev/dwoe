@@ -47,7 +47,7 @@ func Prepare(src Source, dir string, author Author) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return wsGit(dir, "rev-parse", "HEAD")
+	return gitOutput("-C", dir, "rev-parse", "HEAD")
 }
 
 // initEmpty makes dir a new repository, without the hooks of a git template,
@@ -66,7 +66,7 @@ func initEmpty(dir string, author Author) error {
 	if err := git("init", dir, "--template=", "--initial-branch", "main", "--quiet"); err != nil {
 		return fmt.Errorf("init: %w", err)
 	}
-	_, err := wsGit(dir,
+	err := git("-C", dir,
 		"-c", "user.name="+author.Name,
 		"-c", "user.email="+author.Email,
 		"-c", "commit.gpgsign=false",

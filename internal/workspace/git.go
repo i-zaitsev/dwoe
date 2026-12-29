@@ -11,17 +11,22 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
 
-// CloneRepo shallow-clones a git repository into a localPath at the given branch.
+// CloneRepo shallow-clones a git repository into a localPath at the given
+// branch. It keeps the global git config of the user, for credentials and ssh
+// settings, but not the variables that tie git to a repository.
 func CloneRepo(repoURL, localPath, branch string) error {
 	slog.Info("git: clone", "url", repoURL, "path", localPath, "branch", branch)
 	if err := validateGitURL(repoURL); err != nil {
 		return fmt.Errorf("clone: %w", err)
 	}
-	return git("clone", "--template=", "--depth", "1", "--branch", branch, "--", repoURL, localPath)
+	_, err := gitOutputEnv(without(os.Environ(), repoEnv),
+		"clone", "--template=", "--depth", "1", "--branch", branch, "--", repoURL, localPath)
+	return err
 }
 
 // CloneLocal clones the local repository src into dst with its full history,
@@ -37,11 +42,10 @@ func CloneLocal(src, dst string) error {
 	if err != nil {
 		return fmt.Errorf("clone: %w", err)
 	}
-	noGlobal := append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull)
-	if _, err = gitOutputEnv(noGlobal, "clone", "--quiet", "--no-local", "--template=", "--", abs, dst); err != nil {
+	if err = git("clone", "--quiet", "--no-local", "--template=", "--", abs, dst); err != nil {
 		return fmt.Errorf("clone: %w", err)
 	}
-	if _, err = wsGit(dst, "remote", "remove", "origin"); err != nil {
+	if err = git("-C", dst, "remote", "remove", "origin"); err != nil {
 		return fmt.Errorf("clone: %w", err)
 	}
 	return nil
@@ -50,12 +54,12 @@ func CloneLocal(src, dst string) error {
 // checkLocalSource returns an error unless src is the root of a git
 // repository that has a commit.
 func checkLocalSource(src string) error {
-	prefix, err := wsGit(src, "rev-parse", "--show-prefix")
+	prefix, err := gitOutput("-C", src, "rev-parse", "--show-prefix")
 	if err != nil || prefix != "" {
 		return fmt.Errorf("the source %s is not a git repository: dwoe clones its source.\n"+
 			"Run git init and commit there, or start without a source.", src)
 	}
-	if _, err = wsGit(src, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
+	if err = git("-C", src, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
 		return fmt.Errorf("the source %s has no commit yet: commit there first", src)
 	}
 	return nil
@@ -64,11 +68,11 @@ func checkLocalSource(src string) error {
 // Progress returns the HEAD of the repository in dir and the number of
 // commits since base.
 func Progress(dir, base string) (string, int, error) {
-	head, err := wsGit(dir, "rev-parse", "HEAD")
+	head, err := gitOutput("-C", dir, "rev-parse", "HEAD")
 	if err != nil {
 		return "", 0, err
 	}
-	count, err := wsGit(dir, "rev-list", "--count", base+"..HEAD")
+	count, err := gitOutput("-C", dir, "rev-list", "--count", base+"..HEAD")
 	if err != nil {
 		return "", 0, err
 	}
@@ -81,12 +85,17 @@ func Progress(dir, base string) (string, int, error) {
 
 // ExportPatches writes the commits of repoDir since base as patch files into
 // outDir, one file per commit, and returns their number. Patch files of an
-// earlier export are replaced. Without commits nothing is written, and
-// uncommitted changes of tracked files are an error.
+// earlier export are replaced. Without commits nothing is written.
+// Uncommitted work is not exported.
 func ExportPatches(repoDir, base, outDir string) (int, error) {
 	slog.Info("git: export-patches", "repo", repoDir, "outDir", outDir)
 
-	base, n, err := commitsSince(repoDir, base)
+	repo, head, err := mirror(repoDir)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = os.RemoveAll(repo) }()
+	base, n, err := commitsSince(repo, base, head)
 	if err != nil || n == 0 {
 		return 0, wrapExport(err)
 	}
@@ -106,23 +115,28 @@ func ExportPatches(repoDir, base, outDir string) (int, error) {
 			return 0, wrapExport(err)
 		}
 	}
-	if _, err = wsGit(repoDir, "format-patch", base, "-o", outDir); err != nil {
+	if err = git("-C", repo, "format-patch", "-o", outDir, base+".."+head); err != nil {
 		return 0, wrapExport(err)
 	}
 	return n, nil
 }
 
 // ExportMbox writes the commits of repoDir since base as one mbox file and
-// returns their number. Without commits nothing is written, and uncommitted
-// changes of tracked files are an error.
+// returns their number. Without commits nothing is written. Uncommitted work
+// is not exported.
 func ExportMbox(repoDir, base, file string) (int, error) {
 	slog.Info("git: export-mbox", "repo", repoDir, "file", file)
 
-	base, n, err := commitsSince(repoDir, base)
+	repo, head, err := mirror(repoDir)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = os.RemoveAll(repo) }()
+	base, n, err := commitsSince(repo, base, head)
 	if err != nil || n == 0 {
 		return 0, wrapExport(err)
 	}
-	mbox, err := wsGit(repoDir, "format-patch", "--stdout", base)
+	mbox, err := gitOutput("-C", repo, "format-patch", "--stdout", base+".."+head)
 	if err != nil {
 		return 0, wrapExport(err)
 	}
@@ -135,15 +149,14 @@ func ExportMbox(repoDir, base, file string) (int, error) {
 	return n, nil
 }
 
-// commitsSince returns the resolved base and the number of commits of repoDir
-// since it. An empty base means the root commit. With no commits, changed
-// tracked files are an error: that work would be left behind silently.
-func commitsSince(repoDir, base string) (string, int, error) {
-	base, err := baseOrRoot(repoDir, base)
+// commitsSince returns the resolved base and the number of commits of the
+// mirror repo from base to head. An empty base means the root commit.
+func commitsSince(repo, base, head string) (string, int, error) {
+	base, err := baseOrRoot(repo, base, head)
 	if err != nil {
 		return "", 0, err
 	}
-	count, err := wsGit(repoDir, "rev-list", "--count", base+"..HEAD")
+	count, err := gitOutput("-C", repo, "rev-list", "--count", base+".."+head)
 	if err != nil {
 		return "", 0, err
 	}
@@ -151,17 +164,7 @@ func commitsSince(repoDir, base string) (string, int, error) {
 	if err != nil {
 		return "", 0, err
 	}
-	if n > 0 {
-		return base, n, nil
-	}
-	status, err := wsGit(repoDir, "status", "--porcelain", "--untracked-files=no")
-	if err != nil {
-		return "", 0, err
-	}
-	if status != "" {
-		return "", 0, fmt.Errorf("workspace has uncommitted changes:\n%s", status)
-	}
-	return base, 0, nil
+	return base, n, nil
 }
 
 // wrapExport adds the export context to err, if there is one.
@@ -172,13 +175,13 @@ func wrapExport(err error) error {
 	return fmt.Errorf("export: %w", err)
 }
 
-// baseOrRoot returns base, or the root commit of the repository in repoDir
+// baseOrRoot returns base, or the root commit of head in the repository repo
 // when base is empty.
-func baseOrRoot(repoDir, base string) (string, error) {
+func baseOrRoot(repo, base, head string) (string, error) {
 	if base != "" {
 		return base, nil
 	}
-	roots, err := wsGit(repoDir, "rev-list", "--max-parents=0", "HEAD")
+	roots, err := gitOutput("-C", repo, "rev-list", "--max-parents=0", head)
 	if err != nil {
 		return "", err
 	}
@@ -192,14 +195,14 @@ func git(args ...string) error {
 	return err
 }
 
-// gitOutput runs git with args and returns what it prints to stdout, without
-// surrounding whitespace. The error of a failed run includes all its output.
+// gitOutput runs git with args in the environment of [gitEnv] and returns
+// what it prints to stdout, without surrounding whitespace. The error of a
+// failed run includes all its output.
 func gitOutput(args ...string) (string, error) {
-	return gitOutputEnv(nil, args...)
+	return gitOutputEnv(gitEnv(os.Environ()), args...)
 }
 
-// gitOutputEnv is gitOutput with the environment env. A nil env is the
-// environment of dwoe.
+// gitOutputEnv is gitOutput with the environment env.
 func gitOutputEnv(env []string, args ...string) (string, error) {
 	var stdout, stderr bytes.Buffer
 	cmd := exec.Command("git", args...)
@@ -212,12 +215,40 @@ func gitOutputEnv(env []string, args ...string) (string, error) {
 	return strings.TrimSpace(stdout.String()), nil
 }
 
-// wsGit runs git with args in the workspace dir and returns its output. An
-// agent may have written the git config of a workspace, so the hooks and the
-// file system monitor that it names are not run.
-func wsGit(dir string, args ...string) (string, error) {
-	safe := []string{"-C", dir, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"}
-	return gitOutput(append(safe, args...)...)
+// repoEnv lists the variables that tie git to one repository: the list of
+// git rev-parse --local-env-vars, and GIT_NAMESPACE.
+var repoEnv = []string{
+	"GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
+	"GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE",
+	"GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX",
+	"GIT_SHALLOW_FILE", "GIT_COMMON_DIR", "GIT_NAMESPACE",
+}
+
+// fixedEnv is set for every git call except the clone of a URL: no global
+// or system config, and no lazy fetch from a promisor remote.
+var fixedEnv = []string{"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GIT_NO_LAZY_FETCH=1"}
+
+// gitEnv returns env without the variables that tie git to a repository,
+// plus [fixedEnv].
+func gitEnv(env []string) []string {
+	drop := slices.Clone(repoEnv)
+	for _, kv := range fixedEnv {
+		key, _, _ := strings.Cut(kv, "=")
+		drop = append(drop, key)
+	}
+	return append(without(env, drop), fixedEnv...)
+}
+
+// without returns env without the variables named in keys.
+func without(env, keys []string) []string {
+	out := make([]string, 0, len(env)+len(fixedEnv))
+	for _, kv := range env {
+		key, _, _ := strings.Cut(kv, "=")
+		if !slices.Contains(keys, key) {
+			out = append(out, kv)
+		}
+	}
+	return out
 }
 
 // validateGitURL returns an error unless rawURL is an http, https or
