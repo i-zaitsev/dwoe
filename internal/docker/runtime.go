@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -137,7 +138,10 @@ func (r *Runtime) saveLog(ctx context.Context, agent string) error {
 	}
 	defer func() { _ = rc.Close() }()
 
-	f, err := os.Create(logPath)
+	f, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -189,9 +193,9 @@ func logDumpPath(mounts []Mount, exists func(path string) bool) (string, bool) {
 	return "", false
 }
 
-// fileExists reports whether path exists.
+// fileExists reports whether anything exists at path, a link included.
 func fileExists(path string) bool {
-	_, err := os.Stat(path)
+	_, err := os.Lstat(path)
 	return err == nil
 }
 
