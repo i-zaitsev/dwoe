@@ -116,7 +116,7 @@ func TestRunner_injectedSources_setTimeIDAndName(t *testing.T) {
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	dataDir := t.TempDir()
 	store := state.NewStore(dataDir)
-	rt := sandbox.NewLocalRuntime(func(context.Context, sandbox.Spec, io.Writer) int { return 0 })
+	rt := sandbox.NewTestRuntime(func(context.Context, sandbox.Spec, io.Writer) int { return 0 })
 	runner := run.NewRunner(dataDir, store, rt,
 		run.WithClock(func() time.Time { return at }),
 		run.WithIDs(func() string { return "id-1" }),
@@ -270,6 +270,7 @@ func TestRunner_Start(t *testing.T) {
 	rec := f.stored(t, r.ID)
 	assert.Eq(t, rec.Status, run.StatusRunning)
 	assert.Eq(t, rec.Sandbox, "job-"+r.ID[:8])
+	assert.Eq(t, rec.Runtime, "test")
 	assert.NotNil(t, rec.StartedAt)
 	st, err := f.boxStatus(t, rec.Sandbox)
 	assert.ErrVal(t, err).Nil().Fatal()
@@ -501,8 +502,56 @@ func TestRunner_Cleanup(t *testing.T) {
 	assert.ErrVal(t, err).Is(sandbox.ErrNotFound).Fatal()
 	rec := f.stored(t, r.ID)
 	assert.Eq(t, rec.Sandbox, "")
+	assert.Eq(t, rec.Runtime, "test")
 	assert.Eq(t, rec.Status, run.StatusCompleted)
 	assert.PathExists(t, r.BasePath)
+}
+
+func TestRunner_Start_otherRuntime_storesNewName(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	r := f.started(t, "job")
+	assert.ErrVal(t, f.runner.Stop(ctx, r.ID, time.Second)).Nil().Fatal()
+	assert.ErrVal(t, f.runner.Cleanup(ctx, r.ID)).Nil().Fatal()
+	assert.Eq(t, f.stored(t, r.ID).Runtime, "test")
+
+	f.rt.name = "host"
+	assert.ErrVal(t, f.runner.Start(ctx, r.ID)).Nil().Fatal()
+	t.Cleanup(func() { _ = f.rt.Runtime.Remove(ctx, f.stored(t, r.ID).Sandbox) })
+
+	rec := f.stored(t, r.ID)
+	assert.Eq(t, rec.Status, run.StatusRunning)
+	assert.Eq(t, rec.Runtime, "host")
+}
+
+func TestRunner_oldRecord_withoutRuntime(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name   string
+		status string
+		opts   []seedOpt
+		want   string
+	}{
+		{"started", run.StatusCompleted, []seedOpt{func(rec *run.Record) { rec.StartedAt = &at }}, "docker"},
+		{"never_started", run.StatusPending, nil, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			rec := f.seed(t, "0efff993-f2b2", tt.status, tt.opts...)
+			assert.ContainsNone(t, stateFile(t, f), `"runtime"`)
+
+			got, err := f.viewer.Get(rec.ID)
+
+			assert.ErrVal(t, err).Nil().Fatal()
+			assert.Eq(t, got.Runtime, "")
+			assert.Eq(t, got.RuntimeName(), tt.want)
+		})
+	}
 }
 
 func TestRunner_Destroy(t *testing.T) {

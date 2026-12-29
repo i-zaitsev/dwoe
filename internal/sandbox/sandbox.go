@@ -76,8 +76,10 @@ type Status struct {
 }
 
 // Runtime is the interface that a sandbox runtime implements. Each sandbox is
-// addressed by the name in its [Spec].
+// addressed by the name in its [Spec]. Name returns the name of the runtime
+// itself, which a run records.
 type Runtime interface {
+	Name() string
 	Start(ctx context.Context, spec Spec) error
 	Stop(ctx context.Context, name string, timeout time.Duration) error
 	Wait(ctx context.Context, name string) (int, error)

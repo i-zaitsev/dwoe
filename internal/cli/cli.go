@@ -23,7 +23,6 @@ import (
 	"github.com/i-zaitsev/dwoe/internal/sandbox"
 	"github.com/i-zaitsev/dwoe/internal/state"
 	"github.com/i-zaitsev/dwoe/internal/task"
-	"github.com/i-zaitsev/dwoe/internal/task/provider"
 	"github.com/i-zaitsev/dwoe/internal/version"
 	"github.com/i-zaitsev/pkg/cmd"
 )
@@ -128,9 +127,9 @@ func Run(env *Env, args []string) error {
 	newRuntime := env.newRuntime
 	switch {
 	case newRuntime != nil:
-	case global.runtime == runtimeLocal:
-		local := sandbox.NewHostRuntime(onlyNoop, env.Now)
-		newRuntime = func() (sandbox.Runtime, error) { return local, nil }
+	case global.runtime == runtimeHost:
+		host := sandbox.NewHostRuntime(env.Now)
+		newRuntime = func() (sandbox.Runtime, error) { return host, nil }
 	default:
 		newRuntime = newDockerRuntime
 	}
@@ -215,7 +214,7 @@ func buildUsage() string {
 	buf.WriteString("\t--taskname <name>   Override workspace name\n")
 	buf.WriteString("\t--noproxy           Disable proxy container\n")
 	buf.WriteString("\t--provider <name>   Default provider for tasks: anthropic, openai, noop\n")
-	buf.WriteString("\t--runtime <name>    Where runs execute: docker (default), local\n")
+	buf.WriteString("\t--runtime <name>    Where runs execute: docker (default), host\n")
 	buf.WriteString("\nCommands:\n")
 
 	buf.WriteString(cmd.Usage(slices.Collect(maps.Values(registry))...))
@@ -231,15 +230,6 @@ func printCmdUsage(env *Env, c Command) {
 		env.Print("Usage: %s %s\n\n", Prog, c.Name())
 	}
 	env.Print("%s\n", c.Desc())
-}
-
-// onlyNoop accepts the specs of the noop provider. The local runtime has no
-// isolation, so it must not run a real agent.
-func onlyNoop(spec sandbox.Spec) error {
-	if spec.Env["AGENT_PROVIDER"] != provider.ModelProviderNoop.String() {
-		return errors.New("the local runtime has no isolation and only runs the noop provider")
-	}
-	return nil
 }
 
 // newDockerRuntime returns a runtime that executes runs in Docker.

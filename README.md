@@ -45,7 +45,7 @@ Flags:
 	--taskname <name>   Override workspace name
 	--noproxy           Disable proxy container
 	--provider <name>   Default provider for tasks: anthropic, openai, noop
-	--runtime <name>    Where runs execute: docker (default), local
+	--runtime <name>    Where runs execute: docker (default), host
 
 Commands:
   batch    <dir>                                                        Run all task files in parallel
@@ -163,17 +163,24 @@ batch-and-merge workflows, and custom prompts. Each one has a test that runs its
 
 > Note that the folder uses [Go testable examples](https://go.dev/blog/examples) and can be executed with `go test`.
 
-## Running Without Docker or a Model
+## Runtimes and Running Without Docker or a Model
 
-For trying out commands and for tests, `dwoe` can run a no-op agent on the host:
+A runtime decides where the agent command of a run executes. `--runtime` and `DWOE_RUNTIME` take one of two values:
+
+* `docker`, the default: the agent runs in a container, isolated from the host
+* `host`: the agent command runs as a process on the host, in the workspace folder, as the user and with the
+  environment of `dwoe`. There is no isolation, and any provider runs: this is at the user's own risk. Nothing is
+  mounted, so the agent command of a real provider must be installed on the host
+
+With the `noop` provider, the host runtime needs no Docker and no model, which suits trying out commands and tests:
 ```bash
-dwoe --runtime local --provider noop fire --repo . --do "say ok"
+dwoe --runtime host --provider noop fire --repo . --do "say ok"
 ```
 
-The `noop` provider prints its prompt and commits one file. The `local` runtime runs the agent command on the host
-until it ends. The local runtime has no isolation, and it refuses every other provider. The data directory, the runtime
-and the provider can also be set with `DWOE_DATADIR`, `DWOE_RUNTIME` and `DWOE_PROVIDER`, and a flag option wins over
-the environment.
+The `noop` provider prints its prompt and commits one file. Each run records the runtime that started it, and
+`dwoe list` shows it in the column `RUNTIME`. The runtimes do not see the sandboxes of each other, so give host runs a
+data directory of their own. The data directory, the runtime and the provider can also be set with `DWOE_DATADIR`,
+`DWOE_RUNTIME` and `DWOE_PROVIDER`, and a flag option wins over the environment.
 
 ## Development
 

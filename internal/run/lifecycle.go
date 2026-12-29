@@ -44,7 +44,7 @@ func (r *Runner) Start(ctx context.Context, id string) error {
 
 	now := r.now()
 	errUpdate := r.store.Update(id, func(rec *Record) error {
-		return rec.Start(spec.Name, now)
+		return rec.Start(spec.Name, r.rt.Name(), now)
 	})
 	if errUpdate != nil {
 		if errRemove := r.rt.Remove(context.WithoutCancel(ctx), spec.Name); errRemove != nil {

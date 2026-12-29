@@ -29,7 +29,10 @@ func TestInspectCmd_Run(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
 	now := time.Date(2001, time.January, 1, 0, 0, 0, 0, time.UTC)
-	setup.seedRunning(t, "ws-1", &now)
+	rec := setup.seedRunning(t, "ws-1", &now)
+	rec.StartedAt = &now
+	rec.Runtime = "host"
+	setup.save(t, rec)
 	cmd := &cmdInspect{nameOrID: "ws-1"}
 
 	err := cmd.Run(setup.env)
@@ -41,6 +44,7 @@ func TestInspectCmd_Run(t *testing.T) {
 		"Status:     running",
 		"BasePath:",
 		"Sandbox:    box-ws-1",
+		"Runtime:    host",
 		"Created:    2001-01-01 00:00:00",
 	)
 }
@@ -70,7 +74,7 @@ func TestInspectCmd_Run_NoSandbox(t *testing.T) {
 	err := cmd.Run(setup.env)
 
 	assert.ErrVal(t, err).Nil().Fatal()
-	assert.Contains(t, setup.stdout.String(), "Sandbox:    (none)")
+	assert.ContainsAll(t, setup.stdout.String(), "Sandbox:    (none)", "Runtime:    (none)")
 }
 
 func TestInspectCmd_Run_NotFound(t *testing.T) {

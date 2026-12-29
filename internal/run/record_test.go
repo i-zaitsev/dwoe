@@ -5,6 +5,7 @@
 package run
 
 import (
+	"encoding/json"
 	"os"
 	"testing"
 	"time"
@@ -44,10 +45,11 @@ func TestRecord_Start(t *testing.T) {
 				Status:     tt.from,
 				ExitCode:   intPtr(1),
 				ErrorMsg:   "stopped by user",
+				Runtime:    "docker",
 				FinishedAt: &earlier,
 			}
 
-			err := rec.Start("box", testNow)
+			err := rec.Start("box", "host", testNow)
 
 			if tt.wantErr {
 				assert.ErrVal(t, err).Contains(tt.from).Fatal()
@@ -56,7 +58,7 @@ func TestRecord_Start(t *testing.T) {
 				return
 			}
 			assert.ErrVal(t, err).Nil().Fatal()
-			assert.NoDiff(t, &Record{Status: StatusRunning, Sandbox: "box", StartedAt: &testNow}, rec)
+			assert.NoDiff(t, &Record{Status: StatusRunning, Sandbox: "box", Runtime: "host", StartedAt: &testNow}, rec)
 		})
 	}
 }
@@ -182,6 +184,28 @@ func TestRecord_ExitStatus(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			assert.Eq(t, tt.rec.ExitStatus(), tt.want)
+		})
+	}
+}
+
+func TestRecord_RuntimeName(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		json string
+		want string
+	}{
+		{"started_with_field", `{"id":"1","status":"completed","runtime":"host","started_at":"2026-12-02T10:00:00Z"}`, "host"},
+		{"started_without_field", `{"id":"1","status":"completed","started_at":"2026-12-02T10:00:00Z"}`, "docker"},
+		{"never_started", `{"id":"1","status":"pending"}`, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var rec Record
+			assert.ErrVal(t, json.Unmarshal([]byte(tt.json), &rec)).Nil().Fatal()
+			assert.Eq(t, rec.RuntimeName(), tt.want)
 		})
 	}
 }

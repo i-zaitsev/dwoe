@@ -50,6 +50,7 @@ func (c *cmdInspect) Run(e *cli.Env) error {
 	}
 	e.Print("BasePath:   %s\n", ws.BasePath)
 	e.Print("Sandbox:    %s\n", nameOrNone(ws.Sandbox))
+	e.Print("Runtime:    %s\n", nameOrNone(ws.RuntimeName()))
 	e.Print("Created:    %s\n", cli.FmtTime(ws.CreatedAt))
 	e.Print("Started:    %s\n", cli.FmtTime(ws.StartedAt))
 	e.Print("Finished:   %s\n", cli.FmtTime(ws.FinishedAt))

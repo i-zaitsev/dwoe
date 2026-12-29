@@ -4,7 +4,7 @@
 
 // Package examples_test runs the example projects of testdata with the dwoe
 // binary and compares what it prints. The agent is the noop provider on the
-// local runtime, so no Docker and no model are needed. The test mode of dwoe
+// host runtime, so no Docker and no model are needed. The test mode of dwoe
 // fixes the clock, the IDs and the names.
 //
 // Every example works in out/<project>: the commands run in
@@ -62,8 +62,8 @@ func Example_fireQuickstart() {
 	// - Starts from: b6705c3 of <out>/01-fire-quickstart/project/src
 	// View logs: dwoe logs 00000001-0000-4000-8000-000000000000
 	// $ dwoe list
-	// NAME               ID        STATUS     EXIT     CREATED              STARTED              FINISHED
-	// witty-crisp-shark  00000001  completed  success  2026-01-01 12:00:00  2026-01-01 12:00:00  2026-01-01 12:00:00
+	// NAME               ID        STATUS     RUNTIME  EXIT     CREATED              STARTED              FINISHED
+	// witty-crisp-shark  00000001  completed  host     success  2026-01-01 12:00:00  2026-01-01 12:00:00  2026-01-01 12:00:00
 	// $ dwoe sync
 	// Synced 1 workspace(s):
 	//   witty-crisp-shark        completed
@@ -102,6 +102,7 @@ func Example_singleTask() {
 	// Status:     completed
 	// BasePath:   <out>/02-single-task/data/workspaces/00000001-0000-4000-8000-000000000000
 	// Sandbox:    (none)
+	// Runtime:    host
 	// Created:    2026-01-01 12:00:00
 	// Started:    2026-01-01 12:00:00
 	// Finished:   2026-01-01 12:00:00
@@ -123,8 +124,8 @@ func Example_pythonTask() {
 	// - Path: <out>/03-python-task/data/workspaces/00000001-0000-4000-8000-000000000000
 	// View logs: dwoe logs 00000001-0000-4000-8000-000000000000
 	// $ dwoe list
-	// NAME         ID        STATUS     EXIT     CREATED              STARTED              FINISHED
-	// python-calc  00000001  completed  success  2026-01-01 12:00:00  2026-01-01 12:00:00  2026-01-01 12:00:00
+	// NAME         ID        STATUS     RUNTIME  EXIT     CREATED              STARTED              FINISHED
+	// python-calc  00000001  completed  host     success  2026-01-01 12:00:00  2026-01-01 12:00:00  2026-01-01 12:00:00
 	// $ dwoe sync
 	// Synced 1 workspace(s):
 	//   python-calc              completed
@@ -170,10 +171,10 @@ func Example_batchParallel() {
 	//
 	// Summary: 3 total, 3 completed, 0 failed
 	// $ dwoe list
-	// NAME                 ID        STATUS     EXIT     CREATED              STARTED              FINISHED
-	// super-crisp-lobster  00000003  completed  success  2026-01-01 12:00:00  2026-01-01 12:00:00  2026-01-01 12:00:00
-	// tough-hardy-stork    00000002  completed  success  2026-01-01 12:00:00  2026-01-01 12:00:00  2026-01-01 12:00:00
-	// witty-crisp-shark    00000001  completed  success  2026-01-01 12:00:00  2026-01-01 12:00:00  2026-01-01 12:00:00
+	// NAME                 ID        STATUS     RUNTIME  EXIT     CREATED              STARTED              FINISHED
+	// super-crisp-lobster  00000003  completed  host     success  2026-01-01 12:00:00  2026-01-01 12:00:00  2026-01-01 12:00:00
+	// tough-hardy-stork    00000002  completed  host     success  2026-01-01 12:00:00  2026-01-01 12:00:00  2026-01-01 12:00:00
+	// witty-crisp-shark    00000001  completed  host     success  2026-01-01 12:00:00  2026-01-01 12:00:00  2026-01-01 12:00:00
 	// $ dwoe patches --batch 00000004-0000-4000-8000-000000000000
 	// Patches of batch 00000004-0000-4000-8000-000000000000:
 	//  witty-crisp-shark    task-greet.yaml   1 patch(es)
@@ -347,6 +348,7 @@ func Example_refine() {
 	// Parent:     00000001-0000-4000-8000-000000000000
 	// BasePath:   <out>/refine/data/workspaces/00000002-0000-4000-8000-000000000000
 	// Sandbox:    (none)
+	// Runtime:    host
 	// Created:    2026-01-01 12:00:00
 	// Started:    2026-01-01 12:00:00
 	// Finished:   2026-01-01 12:00:00
@@ -354,9 +356,9 @@ func Example_refine() {
 	// noop agent: Explain the change in a comment.
 	// noop agent: committed NOOP.md
 	// $ dwoe list
-	// NAME        ID        STATUS     EXIT     CREATED              STARTED              FINISHED
-	// go-hello    00000001  completed  success  2026-01-01 12:00:00  2026-01-01 12:00:00  2026-01-01 12:00:00
-	// go-hello-1  00000002  completed  success  2026-01-01 12:00:00  2026-01-01 12:00:00  2026-01-01 12:00:00
+	// NAME        ID        STATUS     RUNTIME  EXIT     CREATED              STARTED              FINISHED
+	// go-hello    00000001  completed  host     success  2026-01-01 12:00:00  2026-01-01 12:00:00  2026-01-01 12:00:00
+	// go-hello-1  00000002  completed  host     success  2026-01-01 12:00:00  2026-01-01 12:00:00  2026-01-01 12:00:00
 }
 
 func Example_housekeeping() {
@@ -401,20 +403,6 @@ func Example_housekeeping() {
 	// Workspace destroyed.
 	// $ dwoe list
 	// No workspaces found.
-}
-
-func Example_localRuntimeRunsOnlyNoop() {
-	x := newExample("09-codex")
-
-	x.dwoe("run", "task.yaml")
-	x.dwoe("list")
-	// Output:
-	// $ dwoe run task.yaml
-	// error: run: start: sandbox codex-hello-00000001: the local runtime has no isolation and only runs the noop provider
-	// (exit status 1)
-	// $ dwoe list
-	// NAME         ID        STATUS   EXIT     CREATED              STARTED  FINISHED
-	// codex-hello  00000001  pending  pending  2026-01-01 12:00:00
 }
 
 // example is one project of testdata in its output folder:
@@ -509,7 +497,7 @@ func (x *example) dwoe(args ...string) {
 }
 
 // command returns the binary with args, set up to run in the project folder
-// with the data directory of the example, the local runtime, the noop
+// with the data directory of the example, the host runtime, the noop
 // provider and the test mode.
 func (x *example) command(args ...string) *exec.Cmd {
 	cmd := exec.Command(bin, args...)
@@ -522,7 +510,7 @@ func (x *example) command(args ...string) *exec.Cmd {
 		"GIT_CONFIG_GLOBAL=" + os.DevNull,
 		"GIT_CONFIG_NOSYSTEM=1",
 		"DWOE_DATADIR=" + x.data,
-		"DWOE_RUNTIME=local",
+		"DWOE_RUNTIME=host",
 		"DWOE_PROVIDER=noop",
 		"DWOE_LOGLEVEL=error",
 		"DWOE_TEST_CLOCK=2026-01-01T12:00:00Z",

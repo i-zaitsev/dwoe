@@ -40,7 +40,7 @@ type cmdTestSetup struct {
 	stderr  *bytes.Buffer
 	dataDir string
 	store   *state.Store
-	rt      *sandbox.LocalRuntime
+	rt      *sandbox.TestRuntime
 	script  sandbox.Work
 }
 
@@ -53,7 +53,7 @@ func newCmdTestSetup(t *testing.T) *cmdTestSetup {
 		script:  exitWith(0, ""),
 	}
 	s.store = state.NewStore(s.dataDir)
-	s.rt = sandbox.NewLocalRuntime(s.work)
+	s.rt = sandbox.NewTestRuntime(s.work)
 	s.env = cli.NewEnv(s.stdout, s.stderr)
 	s.env.SetDataDir(s.dataDir)
 	s.env.SetNewViewer(func() *run.Viewer {

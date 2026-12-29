@@ -19,7 +19,7 @@ Each example demonstrates a different way to use `dwoe`.
 | 5 | `testdata/05-collect-patches/` | `Example_collectPatches`           | Collect patch files or mbox, apply with git am |
 | 6 | `testdata/06-batch-and-merge/` | `Example_batchAndMerge`            | Parallel tasks, patches, then a merge agent    |
 | 7 | `testdata/07-custom-prompt/`   | `Example_customPrompt`             | Inline prompt, `create` and `start`            |
-| 9 | `testdata/09-codex/`           | `Example_localRuntimeRunsOnlyNoop` | OpenAI Codex provider, refused without Docker  |
+| 9 | `testdata/09-codex/`           | (none: needs Docker and a key)     | OpenAI Codex provider, see below               |
 
 More flows on the same projects:
 
@@ -36,7 +36,7 @@ go test -v -run Example_batchParallel ./examples/
 
 * No Docker and no token are needed
 * The tests build `dwoe` from this tree, or use the binary set with `DWOE_BIN`
-* `DWOE_RUNTIME=local` runs the agent command on the host until it ends
+* `DWOE_RUNTIME=host` runs the agent command on the host until it ends
 * `DWOE_PROVIDER=noop` makes the agent print its prompt and commit one file
 * `DWOE_TEST_CLOCK` and `DWOE_TEST_SEED` fix the time, the IDs, and the names
 

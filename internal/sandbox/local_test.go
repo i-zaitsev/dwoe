@@ -37,7 +37,7 @@ func readFile(t *testing.T, path string) string {
 	return string(data)
 }
 
-func TestLocalRuntime_Wait_returnsExitCode(t *testing.T) {
+func TestTestRuntime_Wait_returnsExitCode(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -51,7 +51,7 @@ func TestLocalRuntime_Wait_returnsExitCode(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := context.Background()
-			box := NewLocalRuntime(exitWith(tt.code))
+			box := NewTestRuntime(exitWith(tt.code))
 
 			assert.ErrVal(t, box.Start(ctx, Spec{Name: "a"})).Nil().Fatal()
 			code, err := box.Wait(ctx, "a")
@@ -62,12 +62,12 @@ func TestLocalRuntime_Wait_returnsExitCode(t *testing.T) {
 	}
 }
 
-func TestLocalRuntime_Start_writesLogAndExitCode(t *testing.T) {
+func TestTestRuntime_Start_writesLogAndExitCode(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
 	logDir := t.TempDir()
-	box := NewLocalRuntime(exitWith(2, "one", "two"))
+	box := NewTestRuntime(exitWith(2, "one", "two"))
 
 	assert.ErrVal(t, box.Start(ctx, Spec{Name: "a", LogDir: logDir})).Nil().Fatal()
 	_, err := box.Wait(ctx, "a")
@@ -77,12 +77,12 @@ func TestLocalRuntime_Start_writesLogAndExitCode(t *testing.T) {
 	assert.Eq(t, readFile(t, filepath.Join(logDir, ExitFile)), "2\n")
 }
 
-func TestLocalRuntime_Start_passesSpecToWork(t *testing.T) {
+func TestTestRuntime_Start_passesSpecToWork(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
 	got := make(chan Spec, 1)
-	box := NewLocalRuntime(func(_ context.Context, spec Spec, _ io.Writer) int {
+	box := NewTestRuntime(func(_ context.Context, spec Spec, _ io.Writer) int {
 		got <- spec
 		return 0
 	})
@@ -93,11 +93,11 @@ func TestLocalRuntime_Start_passesSpecToWork(t *testing.T) {
 	assert.NoDiff(t, spec, <-got)
 }
 
-func TestLocalRuntime_Start_runningName_fails(t *testing.T) {
+func TestTestRuntime_Start_runningName_fails(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
-	box := NewLocalRuntime(untilCancelled)
+	box := NewTestRuntime(untilCancelled)
 
 	assert.ErrVal(t, box.Start(ctx, Spec{Name: "a"})).Nil().Fatal()
 	assert.ErrVal(t, box.Start(ctx, Spec{Name: "a"})).Is(ErrExists).Fatal()
@@ -105,14 +105,14 @@ func TestLocalRuntime_Start_runningName_fails(t *testing.T) {
 	assert.ErrVal(t, box.Stop(ctx, "a", time.Second)).Nil().Fatal()
 }
 
-func TestLocalRuntime_Start_finishedName_isReplaced(t *testing.T) {
+func TestTestRuntime_Start_finishedName_isReplaced(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
 	codes := make(chan int, 2)
 	codes <- 1
 	codes <- 2
-	box := NewLocalRuntime(func(context.Context, Spec, io.Writer) int { return <-codes })
+	box := NewTestRuntime(func(context.Context, Spec, io.Writer) int { return <-codes })
 
 	for _, want := range []int{1, 2} {
 		assert.ErrVal(t, box.Start(ctx, Spec{Name: "a"})).Nil().Fatal()
@@ -122,11 +122,11 @@ func TestLocalRuntime_Start_finishedName_isReplaced(t *testing.T) {
 	}
 }
 
-func TestLocalRuntime_Status(t *testing.T) {
+func TestTestRuntime_Status(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
-	box := NewLocalRuntime(untilCancelled)
+	box := NewTestRuntime(untilCancelled)
 
 	_, err := box.Status(ctx, "a")
 	assert.ErrVal(t, err).Is(ErrNotFound).Fatal()
@@ -146,11 +146,11 @@ func TestLocalRuntime_Status(t *testing.T) {
 	assert.ErrVal(t, err).Is(ErrNotFound).Fatal()
 }
 
-func TestLocalRuntime_Stop_cancelsWork(t *testing.T) {
+func TestTestRuntime_Stop_cancelsWork(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
-	box := NewLocalRuntime(untilCancelled)
+	box := NewTestRuntime(untilCancelled)
 
 	assert.ErrVal(t, box.Start(ctx, Spec{Name: "a"})).Nil().Fatal()
 	assert.ErrVal(t, box.Stop(ctx, "a", time.Second)).Nil().Fatal()
@@ -160,10 +160,10 @@ func TestLocalRuntime_Stop_cancelsWork(t *testing.T) {
 	assert.Eq(t, code, 137)
 }
 
-func TestLocalRuntime_Wait_contextDone_returnsError(t *testing.T) {
+func TestTestRuntime_Wait_contextDone_returnsError(t *testing.T) {
 	t.Parallel()
 
-	box := NewLocalRuntime(untilCancelled)
+	box := NewTestRuntime(untilCancelled)
 	assert.ErrVal(t, box.Start(context.Background(), Spec{Name: "a"})).Nil().Fatal()
 	t.Cleanup(func() { _ = box.Remove(context.Background(), "a") })
 
@@ -174,12 +174,12 @@ func TestLocalRuntime_Wait_contextDone_returnsError(t *testing.T) {
 	assert.ErrVal(t, err).Is(context.Canceled).Fatal()
 }
 
-func TestLocalRuntime_Remove_stopsAndForgets(t *testing.T) {
+func TestTestRuntime_Remove_stopsAndForgets(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
 	stopped := make(chan struct{})
-	box := NewLocalRuntime(func(ctx context.Context, _ Spec, _ io.Writer) int {
+	box := NewTestRuntime(func(ctx context.Context, _ Spec, _ io.Writer) int {
 		<-ctx.Done()
 		close(stopped)
 		return 0

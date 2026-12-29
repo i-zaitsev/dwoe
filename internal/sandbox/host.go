@@ -20,26 +20,25 @@ import (
 // command has ended, with its output in [LogFile] and its exit code in
 // [ExitFile], so a later process learns the outcome from these files.
 type HostRuntime struct {
-	allow func(Spec) error
-	now   func() time.Time
+	now func() time.Time
 
 	mu    sync.Mutex
 	codes map[string]int
 }
 
-// NewHostRuntime returns a runtime that runs a spec on the host if allow
-// accepts it. The exit file gets the time of now.
-func NewHostRuntime(allow func(Spec) error, now func() time.Time) *HostRuntime {
-	return &HostRuntime{allow: allow, now: now, codes: make(map[string]int)}
+// NewHostRuntime returns a runtime that runs a spec on the host. The exit
+// file gets the time of now.
+func NewHostRuntime(now func() time.Time) *HostRuntime {
+	return &HostRuntime{now: now, codes: make(map[string]int)}
 }
 
+// Name returns "host".
+func (h *HostRuntime) Name() string { return "host" }
+
 // Start runs the command of spec to its end. A command that fails is not an
-// error: its exit code is recorded. Start fails if the spec is not allowed or
-// the command cannot be run at all.
+// error: its exit code is recorded. Start fails if the command cannot be run
+// at all.
 func (h *HostRuntime) Start(ctx context.Context, spec Spec) error {
-	if err := h.allow(spec); err != nil {
-		return fmt.Errorf("sandbox %s: %w", spec.Name, err)
-	}
 	if len(spec.Command) == 0 {
 		return fmt.Errorf("sandbox %s: no command", spec.Name)
 	}

@@ -66,12 +66,13 @@ func printTable(e *cli.Env, wss []*run.Run) error {
 		return nil
 	}
 	tw := tabwriter.NewWriter(e.Stdout(), 0, 4, 2, ' ', tabwriter.TabIndent)
-	_, _ = fmt.Fprintln(tw, "NAME\tID\tSTATUS\tEXIT\tCREATED\tSTARTED\tFINISHED")
+	_, _ = fmt.Fprintln(tw, "NAME\tID\tSTATUS\tRUNTIME\tEXIT\tCREATED\tSTARTED\tFINISHED")
 	for _, ws := range wss {
-		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 			ws.Name,
 			cli.CutIfLong(ws.ID),
 			ws.Status,
+			nameOrDash(ws.RuntimeName()),
 			ws.ExitStatus(),
 			cli.FmtTime(ws.CreatedAt),
 			cli.FmtTime(ws.StartedAt),
@@ -86,4 +87,11 @@ func printJSON(e *cli.Env, wss []*run.Run) error {
 	enc := json.NewEncoder(e.Stdout())
 	enc.SetIndent("", "  ")
 	return enc.Encode(wss)
+}
+
+func nameOrDash(name string) string {
+	if name != "" {
+		return name
+	}
+	return "-"
 }

@@ -140,3 +140,8 @@ func TestPlan_write(t *testing.T) {
 	assert.Eq(t, testutil.ReadFile(t, filepath.Join(dir, "files", "home", "agent", ".claude", "settings.json")), "{}")
 	assert.PathExists(t, filepath.Join(dir, "logs", "proxy"))
 }
+
+func TestRuntime_Name(t *testing.T) {
+	t.Parallel()
+	assert.Eq(t, NewRuntime(nil).Name(), "docker")
+}

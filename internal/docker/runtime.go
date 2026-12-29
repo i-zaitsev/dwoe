@@ -30,6 +30,9 @@ func NewRuntime(cli *Client) *Runtime {
 	return &Runtime{cli: cli}
 }
 
+// Name returns "docker".
+func (r *Runtime) Name() string { return "docker" }
+
 // Start creates and starts the containers and networks of spec. A finished
 // sandbox with the same name is replaced, and a running one is a
 // [sandbox.ErrExists]. Nothing is left behind on failure.

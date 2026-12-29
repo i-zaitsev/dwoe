@@ -38,6 +38,7 @@ type Record struct {
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 	ParentID   string     `json:"parent_id,omitempty"`
 	Sandbox    string     `json:"sandbox,omitempty"`
+	Runtime    string     `json:"runtime,omitempty"`
 	BaseRev    string     `json:"base_rev,omitempty"`
 }
 
@@ -59,6 +60,20 @@ func (r *Record) ExitStatus() string {
 	return fmt.Sprintf("exit code %d", *r.ExitCode)
 }
 
+// RuntimeName returns the name of the runtime that last started the run:
+// the stored name, "docker" for a started run that has none, and an empty
+// string for a run that never started.
+func (r *Record) RuntimeName() string {
+	switch {
+	case r.Runtime != "":
+		return r.Runtime
+	case r.StartedAt != nil:
+		return "docker"
+	default:
+		return ""
+	}
+}
+
 // Dir returns the run directory of the record.
 func (r *Record) Dir() rundir.Dir {
 	return rundir.Dir(r.BasePath)
@@ -69,15 +84,16 @@ func (r *Record) Closed() bool {
 	return r.Status == StatusStopped || r.Status == StatusCompleted || r.Status == StatusFailed
 }
 
-// Start marks the run as running in the sandbox box since now, and clears the
-// outcome of an earlier execution. It fails unless the run is pending or
-// stopped.
-func (r *Record) Start(box string, now time.Time) error {
+// Start marks the run as running in the sandbox box of the runtime rt since
+// now, and clears the outcome of an earlier execution. It fails unless the run
+// is pending or stopped.
+func (r *Record) Start(box, rt string, now time.Time) error {
 	if r.Status != StatusPending && r.Status != StatusStopped {
 		return fmt.Errorf("invalid status %q", r.Status)
 	}
 	r.Status = StatusRunning
 	r.Sandbox = box
+	r.Runtime = rt
 	r.StartedAt = &now
 	r.FinishedAt = nil
 	r.ExitCode = nil

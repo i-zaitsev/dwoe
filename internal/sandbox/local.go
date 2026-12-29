@@ -16,36 +16,39 @@ import (
 	"time"
 )
 
-// Work is the code that a [LocalRuntime] runs in place of a sandbox. It
+// Work is the code that a [TestRuntime] runs in place of a sandbox. It
 // writes its output to out and returns its exit code.
 type Work func(ctx context.Context, spec Spec, out io.Writer) int
 
-// LocalRuntime is a [Runtime] that runs its [Work] in this process, without
+// TestRuntime is a [Runtime] that runs its [Work] in this process, without
 // isolation.
-type LocalRuntime struct {
+type TestRuntime struct {
 	work  Work
 	mu    sync.Mutex
 	boxes map[string]*box
 }
 
-// box is one sandbox of a [LocalRuntime].
+// box is one sandbox of a [TestRuntime].
 type box struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	code   int
 }
 
-// NewLocalRuntime returns a runtime that runs work in this process, with no
+// NewTestRuntime returns a runtime that runs work in this process, with no
 // isolation.
-func NewLocalRuntime(work Work) *LocalRuntime {
-	return &LocalRuntime{work: work, boxes: make(map[string]*box)}
+func NewTestRuntime(work Work) *TestRuntime {
+	return &TestRuntime{work: work, boxes: make(map[string]*box)}
 }
+
+// Name returns "test".
+func (l *TestRuntime) Name() string { return "test" }
 
 // Start runs the work of spec in the background. Its output goes to [LogFile]
 // in spec.LogDir, and its exit code to [ExitFile] when it returns. It fails
 // with [ErrExists] if a sandbox with the same name is still running, and
 // replaces one that has finished.
-func (l *LocalRuntime) Start(ctx context.Context, spec Spec) error {
+func (l *TestRuntime) Start(ctx context.Context, spec Spec) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -76,7 +79,7 @@ func (l *LocalRuntime) Start(ctx context.Context, spec Spec) error {
 // Stop cancels the work of the sandbox name and waits for it to return or for
 // ctx to be done. The timeout is not used: cancelling is the only way to stop
 // the work.
-func (l *LocalRuntime) Stop(ctx context.Context, name string, _ time.Duration) error {
+func (l *TestRuntime) Stop(ctx context.Context, name string, _ time.Duration) error {
 	b, err := l.find(name)
 	if err != nil {
 		return err
@@ -92,7 +95,7 @@ func (l *LocalRuntime) Stop(ctx context.Context, name string, _ time.Duration) e
 
 // Wait blocks until the work of the sandbox name returns, and returns its exit
 // code.
-func (l *LocalRuntime) Wait(ctx context.Context, name string) (int, error) {
+func (l *TestRuntime) Wait(ctx context.Context, name string) (int, error) {
 	b, err := l.find(name)
 	if err != nil {
 		return 0, err
@@ -107,7 +110,7 @@ func (l *LocalRuntime) Wait(ctx context.Context, name string) (int, error) {
 
 // Status reports whether the sandbox name is running, and its exit code once
 // it has finished. It returns [ErrNotFound] for an unknown name.
-func (l *LocalRuntime) Status(_ context.Context, name string) (Status, error) {
+func (l *TestRuntime) Status(_ context.Context, name string) (Status, error) {
 	b, err := l.find(name)
 	if err != nil {
 		return Status{}, err
@@ -130,7 +133,7 @@ func (b *box) running() bool {
 
 // Remove cancels the work of the sandbox name, waits for it to return, and
 // forgets the sandbox. Removing an unknown name is not an error.
-func (l *LocalRuntime) Remove(ctx context.Context, name string) error {
+func (l *TestRuntime) Remove(ctx context.Context, name string) error {
 	l.mu.Lock()
 	b, ok := l.boxes[name]
 	delete(l.boxes, name)
@@ -149,7 +152,7 @@ func (l *LocalRuntime) Remove(ctx context.Context, name string) error {
 }
 
 // find returns the box of the sandbox name, or [ErrNotFound].
-func (l *LocalRuntime) find(name string) (*box, error) {
+func (l *TestRuntime) find(name string) (*box, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 

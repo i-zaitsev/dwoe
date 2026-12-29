@@ -25,6 +25,7 @@ import (
 
 type faultyRuntime struct {
 	sandbox.Runtime
+	name      string
 	startErr  error
 	statusErr error
 	stopErr   error
@@ -33,6 +34,13 @@ type faultyRuntime struct {
 	// place of another process that acts in that moment.
 	afterStatus func()
 	afterStop   func()
+}
+
+func (b *faultyRuntime) Name() string {
+	if b.name != "" {
+		return b.name
+	}
+	return b.Runtime.Name()
 }
 
 func (b *faultyRuntime) Start(ctx context.Context, spec sandbox.Spec) error {
@@ -89,7 +97,7 @@ func newFixture(t *testing.T) *fixture {
 		release: make(chan int),
 	}
 	f.store = state.NewStore(f.dataDir)
-	f.rt = &faultyRuntime{Runtime: sandbox.NewLocalRuntime(f.work)}
+	f.rt = &faultyRuntime{Runtime: sandbox.NewTestRuntime(f.work)}
 	f.viewer = run.NewViewer(f.dataDir, f.store)
 	f.runner = run.NewRunner(f.dataDir, f.store, f.rt)
 	return f

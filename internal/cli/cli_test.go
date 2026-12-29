@@ -229,7 +229,7 @@ func TestRun_injectedRuntimeAndSources_reachTheRunner(t *testing.T) {
 	e, _, _ := testEnv()
 	e.SetNewRuntime(func() (sandbox.Runtime, error) {
 		asked++
-		return sandbox.NewLocalRuntime(func(context.Context, sandbox.Spec, io.Writer) int { return 0 }), nil
+		return sandbox.NewTestRuntime(func(context.Context, sandbox.Spec, io.Writer) int { return 0 }), nil
 	})
 	e.SetClock(func() time.Time { return at })
 	e.SetIDs(func() string { return "id-1" })
@@ -278,7 +278,7 @@ func TestParseGlobalFlags_environmentDefaults(t *testing.T) {
 
 	env := fromMap(map[string]string{
 		"DWOE_DATADIR":  "/env/data",
-		"DWOE_RUNTIME":  "local",
+		"DWOE_RUNTIME":  "host",
 		"DWOE_PROVIDER": "noop",
 		"DWOE_LOGLEVEL": "error",
 	})
@@ -290,7 +290,7 @@ func TestParseGlobalFlags_environmentDefaults(t *testing.T) {
 	}{
 		{"nothing_set", nil, noEnv, GlobalFlags{dataDir: defaultDataDir(), runtime: "docker"}},
 		{"from_environment", nil, env, GlobalFlags{
-			dataDir: "/env/data", runtime: "local", provider: "noop", logLevel: logLevelParam(slog.LevelError),
+			dataDir: "/env/data", runtime: "host", provider: "noop", logLevel: logLevelParam(slog.LevelError),
 		}},
 		{
 			"flags_win",
@@ -298,6 +298,7 @@ func TestParseGlobalFlags_environmentDefaults(t *testing.T) {
 			env,
 			GlobalFlags{dataDir: "/flag", runtime: "docker", provider: "openai", logLevel: logLevelParam(slog.LevelDebug)},
 		},
+		{"host_flag", []string{"--runtime", "host"}, noEnv, GlobalFlags{dataDir: defaultDataDir(), runtime: "host"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -320,8 +321,10 @@ func TestParseGlobalFlags_invalidValues(t *testing.T) {
 		env     func(string) string
 		wantErr string
 	}{
-		{"runtime_flag", []string{"--runtime", "podman"}, noEnv, `unknown runtime "podman"`},
+		{"runtime_flag", []string{"--runtime", "podman"}, noEnv, `--runtime: unknown runtime "podman": use docker or host`},
 		{"runtime_env", nil, fromMap(map[string]string{"DWOE_RUNTIME": "vm"}), `unknown runtime "vm"`},
+		{"runtime_local", []string{"--runtime", "local"}, noEnv, `--runtime: unknown runtime "local": use docker or host`},
+		{"runtime_test", []string{"--runtime", "test"}, noEnv, `--runtime: unknown runtime "test": use docker or host`},
 		{"provider_flag", []string{"--provider", "nobody"}, noEnv, "unknown provider name: nobody"},
 	}
 	for _, tt := range tests {
@@ -379,11 +382,4 @@ func TestEnv_useTestSources(t *testing.T) {
 			assert.ErrVal(t, e.useTestSources(t.TempDir())).NotNil().Fatal()
 		})
 	}
-}
-
-func TestOnlyNoop(t *testing.T) {
-	t.Parallel()
-	assert.ErrVal(t, onlyNoop(sandbox.Spec{Env: map[string]string{"AGENT_PROVIDER": "noop"}})).Nil().Fatal()
-	assert.ErrVal(t, onlyNoop(sandbox.Spec{Env: map[string]string{"AGENT_PROVIDER": "anthropic"}})).Contains("only runs the noop provider").Fatal()
-	assert.ErrVal(t, onlyNoop(sandbox.Spec{})).NotNil().Fatal()
 }

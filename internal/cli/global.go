@@ -29,7 +29,7 @@ type GlobalFlags struct {
 	model     string        // model overrides agent.model when not set in a task
 	taskName  string        // taskName overrides the auto-generated workspace name
 	noProxy   bool          // noProxy disables the proxy container
-	runtime   string        // runtime selects where runs execute: docker or local
+	runtime   string        // runtime selects where runs execute: docker or host
 	provider  string        // provider sets agent.provider when not set in a task
 }
 
@@ -42,7 +42,7 @@ const (
 	envLogLevel = "DWOE_LOGLEVEL"
 
 	runtimeDocker = "docker"
-	runtimeLocal  = "local"
+	runtimeHost   = "host"
 )
 
 // parseGlobalFlags is executed before the subcommand is parsed. The data
@@ -70,7 +70,7 @@ func parseGlobalFlags(args []string, getenv func(string) string) (*GlobalFlags, 
 	fs.Usage = func() { /* do not print anything by default */ }
 
 	fs.StringVar(&flags.dataDir, "datadir", dataDir, "directory with workspace metadata")
-	fs.StringVar(&flags.runtime, "runtime", runtime, "where runs execute (docker, local)")
+	fs.StringVar(&flags.runtime, "runtime", runtime, "where runs execute (docker, host)")
 	fs.StringVar(&flags.provider, "provider", getenv(envProvider), "default provider for tasks")
 	fs.StringVar(&flags.logFile, "logfile", "", "write JSON logs to file")
 	fs.Var(&flags.logLevel, "loglevel", "log level (debug, info, warn, error)")
@@ -90,8 +90,8 @@ func parseGlobalFlags(args []string, getenv func(string) string) (*GlobalFlags, 
 	if help {
 		return nil, nil, flag.ErrHelp
 	}
-	if flags.runtime != runtimeDocker && flags.runtime != runtimeLocal {
-		return nil, nil, fmt.Errorf("--runtime: unknown runtime %q", flags.runtime)
+	if flags.runtime != runtimeDocker && flags.runtime != runtimeHost {
+		return nil, nil, fmt.Errorf("--runtime: unknown runtime %q: use docker or host", flags.runtime)
 	}
 	if _, err := provider.ParseName(flags.provider); err != nil {
 		return nil, nil, fmt.Errorf("--provider: %w", err)

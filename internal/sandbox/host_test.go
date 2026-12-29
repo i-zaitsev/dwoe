@@ -6,7 +6,7 @@ package sandbox
 
 import (
 	"context"
-	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -15,14 +15,12 @@ import (
 	"github.com/i-zaitsev/pkg/assert"
 )
 
-func allowAll(Spec) error { return nil }
-
 func hostSpec(t *testing.T, script string) Spec {
 	t.Helper()
 	return Spec{
 		Name:    "job",
 		Command: []string{"sh", "-c", script},
-		Env:     map[string]string{"GREETING": "hello"},
+		Env:     map[string]string{"GREETING": "hello", "AGENT_PROVIDER": "anthropic"},
 		WorkDir: t.TempDir(),
 		LogDir:  t.TempDir(),
 	}
@@ -41,12 +39,13 @@ func TestHostRuntime_Start_runsToTheEnd(t *testing.T) {
 	}{
 		{"success", `echo "$GREETING from $(basename "$PWD")"; echo warn >&2`, 0, "hello from 001\nwarn\n", "0\n"},
 		{"failure", `echo broken; exit 3`, 3, "broken\n", "3\n"},
+		{"any_provider", `echo "$AGENT_PROVIDER agent ran"`, 0, "anthropic agent ran\n", "0\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := context.Background()
-			rt := NewHostRuntime(allowAll, func() time.Time { return at })
+			rt := NewHostRuntime(func() time.Time { return at })
 			spec := hostSpec(t, tt.script)
 
 			assert.ErrVal(t, rt.Start(ctx, spec)).Nil().Fatal()
@@ -79,21 +78,18 @@ func TestHostRuntime_Start_runsToTheEnd(t *testing.T) {
 func TestHostRuntime_Start_refusals(t *testing.T) {
 	t.Parallel()
 
-	errNo := errors.New("not allowed")
 	tests := []struct {
 		name    string
-		allow   func(Spec) error
 		command []string
 		wantErr string
 	}{
-		{"not_allowed", func(Spec) error { return errNo }, []string{"sh", "-c", "touch ran"}, "not allowed"},
-		{"no_command", allowAll, nil, "no command"},
-		{"missing_program", allowAll, []string{"no-such-program-dwoe"}, "no-such-program-dwoe"},
+		{"no_command", nil, "no command"},
+		{"missing_program", []string{"no-such-program-dwoe"}, "no-such-program-dwoe"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			rt := NewHostRuntime(tt.allow, time.Now)
+			rt := NewHostRuntime(time.Now)
 			spec := hostSpec(t, "")
 			spec.Command = tt.command
 
@@ -111,10 +107,29 @@ func TestHostRuntime_Start_refusals(t *testing.T) {
 func TestHostRuntime_unknownName_isNotFound(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	rt := NewHostRuntime(allowAll, time.Now)
+	rt := NewHostRuntime(time.Now)
 
 	_, err := rt.Wait(ctx, "ghost")
 	assert.ErrVal(t, err).Is(ErrNotFound).Fatal()
 	assert.ErrVal(t, rt.Stop(ctx, "ghost", time.Second)).Is(ErrNotFound).Fatal()
 	assert.ErrVal(t, rt.Remove(ctx, "ghost")).Nil().Fatal()
+}
+
+func TestRuntime_Name(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		rt   Runtime
+		want string
+	}{
+		{"host", NewHostRuntime(time.Now), "host"},
+		{"test", NewTestRuntime(func(context.Context, Spec, io.Writer) int { return 0 }), "test"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Eq(t, tt.rt.Name(), tt.want)
+		})
+	}
 }

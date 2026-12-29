@@ -132,8 +132,8 @@ When running in the `/iterator` mode, this is a guided, step-by-step development
 - Integration tests may require Docker images and should be run with `make integration-test`
 - Keep the tests in four layers, and prefer the real thing over a stand-in:
   - unit tests of pure functions on values, with no files, subprocesses or sleeping
-  - component tests on real files and real git in `t.TempDir()`; the only stand-in is the runtime (`sandbox.LocalRuntime` when a test must control timing)
-  - example tests in `examples/` that run the built binary with the `noop` provider on the local runtime
+  - component tests on real files and real git in `t.TempDir()`; the only stand-in is the runtime (`sandbox.TestRuntime` when a test must control timing)
+  - example tests in `examples/` that run the built binary with the `noop` provider on the host runtime
   - Docker tests behind the `integration` tag, with the `noop` provider where no model is needed
 - Do not inject functions into commands to avoid git or files in tests; use a temp repository
 - The test mode of the binary is for tests only: `DWOE_TEST_CLOCK` (an RFC 3339 time) fixes the clock, `DWOE_TEST_SEED` makes IDs count up and names follow a seeded sequence
