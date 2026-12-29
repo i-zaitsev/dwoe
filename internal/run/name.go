@@ -4,11 +4,16 @@
 
 package run
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/i-zaitsev/dwoe/internal/namegen"
+)
 
 // pickName returns a name that is not in taken. An empty requested name is
 // replaced by generated ones until one is free. A taken requested name gets
-// the first free suffix, so "job" becomes "job-1".
+// the first free suffix, so "job" becomes "job-1". A taken name within the
+// length limit is cut so that it fits the limit with its suffix.
 func pickName(requested string, taken map[string]bool, generate func() string) string {
 	if requested == "" {
 		for {
@@ -21,8 +26,12 @@ func pickName(requested string, taken map[string]bool, generate func() string) s
 		return requested
 	}
 	for n := 1; ; n++ {
-		candidate := fmt.Sprintf("%s-%d", requested, n)
-		if !taken[candidate] {
+		suffix := fmt.Sprintf("-%d", n)
+		base := requested
+		if len(base) <= namegen.MaxNameLength {
+			base = base[:min(len(base), namegen.MaxNameLength-len(suffix))]
+		}
+		if candidate := base + suffix; !taken[candidate] {
 			return candidate
 		}
 	}

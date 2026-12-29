@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/i-zaitsev/dwoe/internal/namegen"
 	"github.com/i-zaitsev/dwoe/internal/util"
 )
 
@@ -96,6 +97,9 @@ func SaveRecord(dataDir string, rec *Record) error {
 // Note that differently from the global lock file, batch metadata is not
 // protected from concurrent access via swap files or locking.
 func LoadRecord(dataDir, id string) (*Record, error) {
+	if err := namegen.Validate("batch ID", id); err != nil {
+		return nil, fmt.Errorf("batch load: %w", err)
+	}
 	return LoadRecordFromFile(filepath.Join(dataDir, "batches", id+".json"))
 }
 
@@ -132,6 +136,9 @@ func LoadOrCreate(dataDir, id, sourceDir string, at time.Time) (*Record, error) 
 // AddEntry appends entry to the batch record id, creating the record with sourceDir and the creation time at
 // if it does not exist. The update holds a lock on the record, so entries added at the same time are all kept.
 func AddEntry(dataDir, id, sourceDir string, at time.Time, entry Entry) error {
+	if err := namegen.Validate("batch ID", id); err != nil {
+		return fmt.Errorf("batch add: %w", err)
+	}
 	dir := filepath.Join(dataDir, "batches")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("batch add: %w", err)

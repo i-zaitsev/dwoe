@@ -100,7 +100,7 @@ func (s *cmdTestSetup) save(t *testing.T, rec *run.Record) {
 
 func (s *cmdTestSetup) seed(t *testing.T, id, status string, created *time.Time) *run.Record {
 	t.Helper()
-	return s.seedNamed(t, id, id+" name", status, created)
+	return s.seedNamed(t, id, id+"-name", status, created)
 }
 
 func (s *cmdTestSetup) seedNamed(t *testing.T, id, name, status string, created *time.Time) *run.Record {

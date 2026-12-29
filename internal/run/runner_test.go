@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/i-zaitsev/dwoe/internal/namegen"
 	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/dwoe/internal/sandbox"
 	"github.com/i-zaitsev/dwoe/internal/state"
@@ -869,7 +870,7 @@ func TestRunner_Refine_returnsChild(t *testing.T) {
 		wantName string
 	}{
 		{"explicit_name", "child-task", "child-task"},
-		{"parent_name", "", "parent"},
+		{"parent_name", "", "parent-1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -896,4 +897,113 @@ func TestRunner_Refine_returnsChild(t *testing.T) {
 			assert.Eq(t, f.stored(t, child.ID).ParentID, "parent-id")
 		})
 	}
+}
+
+func TestRunner_Create_invalidName_leavesNothing(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		reqName string
+	}{
+		{name: "parent_dir", reqName: ".."},
+		{name: "slash", reqName: "a/b"},
+		{name: "too_long_is_not_cut", reqName: strings.Repeat("a", 41)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+
+			_, err := f.runner.Create(testTask(&task.Config{
+				Name:   tt.reqName,
+				Source: task.Source{LocalPath: t.TempDir()},
+			}))
+
+			assert.ErrVal(t, err).Contains("invalid workspace name '" + tt.reqName + "'").Fatal()
+			assert.Eq(t, testutil.DirCount(f.dataDir, "workspaces", "*"), 0)
+			list, err := f.store.List()
+			assert.ErrVal(t, err).Nil().Fatal()
+			assert.Len(t, list, 0)
+		})
+	}
+}
+
+func TestRunner_Create_takenLongName_isCutToFitSuffix(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		size int
+	}{
+		{name: "39_chars", size: 39},
+		{name: "40_chars", size: 40},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			src := t.TempDir()
+			name := strings.Repeat("a", tt.size)
+			cfg := func() *task.Config {
+				return testTask(&task.Config{Name: name, Source: task.Source{LocalPath: src}})
+			}
+			_, err := f.runner.Create(cfg())
+			assert.ErrVal(t, err).Nil().Fatal()
+
+			second, err := f.runner.Create(cfg())
+
+			assert.ErrVal(t, err).Nil().Fatal()
+			assert.True(t, len(second.Name) <= namegen.MaxNameLength)
+			assert.True(t, strings.HasSuffix(second.Name, "-1"))
+			assert.ErrVal(t, namegen.Validate("workspace name", second.Name)).Nil()
+			assert.Eq(t, f.stored(t, second.ID).Name, second.Name)
+		})
+	}
+}
+
+func closedParent(t *testing.T, f *fixture, name string) *run.Run {
+	t.Helper()
+	r, err := f.runner.Create(testTask(&task.Config{Name: name, Source: task.Source{LocalPath: t.TempDir()}}))
+	assert.ErrVal(t, err).Nil().Fatal()
+	err = f.store.Update(r.ID, func(rec *run.Record) error {
+		rec.Status = run.StatusCompleted
+		return nil
+	})
+	assert.ErrVal(t, err).Nil().Fatal()
+	return r
+}
+
+func TestRunner_Refine_childGetsOwnName(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	parent := closedParent(t, f, "job")
+	ctx := context.Background()
+
+	first, err := f.runner.Refine(ctx, parent.ID, "more", "")
+	assert.ErrVal(t, err).Nil().Fatal()
+	second, err := f.runner.Refine(ctx, parent.ID, "more", "")
+	assert.ErrVal(t, err).Nil().Fatal()
+	third, err := f.runner.Refine(ctx, parent.ID, "more", "job-1")
+	assert.ErrVal(t, err).Nil().Fatal()
+
+	assert.Eq(t, first.Name, "job-1")
+	assert.Eq(t, second.Name, "job-2")
+	assert.Eq(t, third.Name, "job-1-1")
+	assert.Eq(t, first.Task.Name, "job-1")
+	assert.Eq(t, f.stored(t, second.ID).Name, "job-2")
+}
+
+func TestRunner_Refine_invalidName_leavesNothing(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	parent := closedParent(t, f, "job")
+
+	_, err := f.runner.Refine(context.Background(), parent.ID, "more", "a/b")
+
+	assert.ErrVal(t, err).Contains("invalid workspace name 'a/b'").Fatal()
+	assert.Eq(t, testutil.DirCount(f.dataDir, "workspaces", "*"), 1)
+	list, err := f.store.List()
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Len(t, list, 1)
 }

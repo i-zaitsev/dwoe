@@ -36,7 +36,7 @@ func TestInspectCmd_Run(t *testing.T) {
 
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.ContainsAll(t, setup.stdout.String(),
-		"Name:       ws-1 name",
+		"Name:       ws-1-name",
 		"ID:         ws-1",
 		"Status:     running",
 		"BasePath:",

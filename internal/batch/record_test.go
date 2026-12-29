@@ -7,11 +7,14 @@ package batch
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/i-zaitsev/dwoe/internal/testutil"
 	"github.com/i-zaitsev/pkg/assert"
 )
 
@@ -207,4 +210,43 @@ func TestEntry_json_keepsBothKeys(t *testing.T) {
 	data, err := json.Marshal(Entry{WorkspaceID: "ws-2", Series: "task-b"})
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Eq(t, string(data), `{"task_file":"","workspace_id":"ws-2","series":"task-b"}`)
+}
+
+func TestRecord_invalidID_failsAndTouchesNoFile(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		call func(dataDir string) error
+	}{
+		{
+			name: "add_entry",
+			call: func(dataDir string) error {
+				return AddEntry(dataDir, "../x", "/src", time.Now(), Entry{WorkspaceID: "ws-1"})
+			},
+		},
+		{
+			name: "load_record",
+			call: func(dataDir string) error {
+				_, err := LoadRecord(dataDir, "../x")
+				return err
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dataDir := filepath.Join(t.TempDir(), "data")
+			assert.ErrVal(t, os.MkdirAll(dataDir, 0o755)).Nil().Fatal()
+			outside := filepath.Join(dataDir, "x.json")
+			assert.ErrVal(t, os.WriteFile(outside, []byte(`{"id":"x"}`), 0o644)).Nil().Fatal()
+
+			err := tt.call(dataDir)
+
+			assert.ErrVal(t, err).Contains("invalid batch ID '../x'").Fatal()
+			assert.NoPathExists(t, filepath.Join(dataDir, "batches"))
+			assert.NoPathExists(t, filepath.Join(dataDir, "x.lock"))
+			assert.Eq(t, testutil.ReadFile(t, outside), `{"id":"x"}`)
+		})
+	}
 }

@@ -62,9 +62,9 @@ func TestListCmd_Run_Table(t *testing.T) {
 			assert.ErrVal(t, cmd.Run(setup.env)).Nil().Fatal()
 			want := strings.Join([]string{
 				"NAME       ID    STATUS   EXIT         CREATED              STARTED              FINISHED",
-				"ws-1 name  ws-1  running  pending      2001-01-01 00:00:00                       ",
-				"ws-2 name  ws-2  stopped  pending      2001-01-01 00:00:00  2001-01-01 00:00:00  2001-01-01 01:00:00",
-				"ws-3 name  ws-3  failed   exit code 1  2001-01-01 00:00:00  2001-01-01 01:00:00  2001-01-02 00:00:00",
+				"ws-1-name  ws-1  running  pending      2001-01-01 00:00:00                       ",
+				"ws-2-name  ws-2  stopped  pending      2001-01-01 00:00:00  2001-01-01 00:00:00  2001-01-01 01:00:00",
+				"ws-3-name  ws-3  failed   exit code 1  2001-01-01 00:00:00  2001-01-01 01:00:00  2001-01-02 00:00:00",
 				"",
 			}, "\n")
 			if diff := cmp.Diff(want, setup.stdout.String()); diff != "" {

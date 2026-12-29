@@ -51,10 +51,10 @@ func TestSyncCmd_Run_All(t *testing.T) {
 
 	assert.Eq(t, setup.stdout.String(), ""+
 		"Synced 4 workspace(s):\n"+
-		"  broken name              failed\n"+
-		"  finished name            completed\n"+
-		"  live name                running\n"+
-		"  lost name                failed\n")
+		"  broken-name              failed\n"+
+		"  finished-name            completed\n"+
+		"  live-name                running\n"+
+		"  lost-name                failed\n")
 	assert.Eq(t, setup.stored(t, "finished").Status, run.StatusCompleted)
 	assert.Eq(t, setup.stored(t, "broken").Status, run.StatusFailed)
 	assert.Eq(t, setup.stored(t, "lost").Status, run.StatusFailed)
@@ -82,7 +82,7 @@ func TestSyncCmd_Run_One(t *testing.T) {
 
 	assert.ErrVal(t, cmd.Run(setup.env)).Nil().Fatal()
 
-	assert.Eq(t, setup.stdout.String(), "Workspace ws-1 name: completed\n")
+	assert.Eq(t, setup.stdout.String(), "Workspace ws-1-name: completed\n")
 	assert.Eq(t, setup.stored(t, "ws-1").Status, run.StatusCompleted)
 	assert.Eq(t, setup.stored(t, "ws-2").Status, run.StatusRunning)
 }

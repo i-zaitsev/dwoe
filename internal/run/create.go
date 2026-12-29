@@ -14,6 +14,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/i-zaitsev/dwoe/internal/namegen"
 	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/template"
 	"github.com/i-zaitsev/dwoe/internal/workspace"
@@ -111,7 +112,8 @@ func (r *Runner) FindOrCreate(ctx context.Context, cfg *task.Config) (*Run, erro
 
 // Refine creates a pending run that continues the work of the closed run
 // parentNameOrID with a new prompt. The child starts from a copy of the
-// workspace of the parent, and takes its name unless explicitName is given.
+// workspace of the parent. Its name is explicitName, or else the name of the
+// parent, with a suffix when the name is taken.
 func (r *Runner) Refine(ctx context.Context, parentNameOrID, prompt, explicitName string) (*Run, error) {
 	if prompt == "" {
 		return nil, errors.New("refine: prompt cannot be empty")
@@ -126,9 +128,12 @@ func (r *Runner) Refine(ctx context.Context, parentNameOrID, prompt, explicitNam
 	agent.TaskPrompt = prompt
 	cfg.Agent = &agent
 	cfg.Source.PromptFile = ""
-	cfg.Name = parent.Name
+	requested := parent.Name
 	if explicitName != "" {
-		cfg.Name = explicitName
+		requested = explicitName
+	}
+	if cfg.Name, err = r.freeName(requested); err != nil {
+		return nil, fmt.Errorf("refine: %w", err)
 	}
 
 	rec := r.newRecord(cfg.Name, r.now())
@@ -172,6 +177,9 @@ func (r *Runner) newRecord(name string, now time.Time) *Record {
 // which returns the base revision, and stores the task and the record. The
 // directory is removed on failure.
 func (r *Runner) populate(rec *Record, cfg *task.Config, fill func(workDir string) (string, error)) (err error) {
+	if err = namegen.Validate("workspace name", rec.Name); err != nil {
+		return err
+	}
 	defer func() {
 		if err == nil {
 			return

@@ -5,6 +5,7 @@
 package run
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/i-zaitsev/pkg/assert"
@@ -21,6 +22,8 @@ func sequence(names ...string) func() string {
 
 func TestPickName(t *testing.T) {
 	t.Parallel()
+	a38, a39 := strings.Repeat("a", 38), strings.Repeat("a", 39)
+	a40, a41 := strings.Repeat("a", 40), strings.Repeat("a", 41)
 
 	tests := []struct {
 		name      string
@@ -34,6 +37,14 @@ func TestPickName(t *testing.T) {
 		{name: "suffix_collision", existing: []string{"job", "job-2"}, requested: "job", want: "job-1"},
 		{name: "next_suffix", existing: []string{"job", "job-1"}, requested: "job", want: "job-2"},
 		{name: "prefix_only", existing: []string{"jobs"}, requested: "job", want: "job"},
+		{name: "taken_39_cut", existing: []string{a39}, requested: a39, want: a38 + "-1"},
+		{name: "taken_40_cut", existing: []string{a40}, requested: a40, want: a38 + "-1"},
+		{name: "taken_38_fits", existing: []string{a38}, requested: a38, want: a38 + "-1"},
+		{
+			name: "taken_cut_next_suffix", existing: []string{a40, a38 + "-1"},
+			requested: a40, want: a38 + "-2",
+		},
+		{name: "taken_41_not_cut", existing: []string{a41}, requested: a41, want: a41 + "-1"},
 		{name: "generated", generated: []string{"calm-owl"}, want: "calm-owl"},
 		{
 			name: "generated_taken", existing: []string{"calm-owl"},

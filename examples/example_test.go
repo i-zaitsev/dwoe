@@ -314,7 +314,7 @@ func Example_refine() {
 	// - Path: <out>/refine/data/workspaces/00000001-0000-4000-8000-000000000000
 	// View logs: dwoe logs 00000001-0000-4000-8000-000000000000
 	// $ dwoe refine --do Explain the change in a comment. -D go-hello
-	// Refining workspace: go-hello
+	// Refining workspace: go-hello-1
 	// - ID: 00000002-0000-4000-8000-000000000000
 	// - Parent: go-hello
 	// - Status: running
@@ -322,9 +322,9 @@ func Example_refine() {
 	// View logs: dwoe logs 00000002-0000-4000-8000-000000000000
 	// $ dwoe sync
 	// Synced 1 workspace(s):
-	//   go-hello                 completed
+	//   go-hello-1               completed
 	// $ dwoe inspect 00000002
-	// Name:       go-hello
+	// Name:       go-hello-1
 	// ID:         00000002-0000-4000-8000-000000000000
 	// Status:     completed
 	// Parent:     00000001-0000-4000-8000-000000000000
@@ -337,9 +337,9 @@ func Example_refine() {
 	// noop agent: Explain the change in a comment.
 	// noop agent: committed NOOP.md
 	// $ dwoe list
-	// NAME      ID        STATUS     EXIT     CREATED              STARTED              FINISHED
-	// go-hello  00000001  completed  success  2026-01-01 12:00:00  2026-01-01 12:00:00  2026-01-01 12:00:00
-	// go-hello  00000002  completed  success  2026-01-01 12:00:00  2026-01-01 12:00:00  2026-01-01 12:00:00
+	// NAME        ID        STATUS     EXIT     CREATED              STARTED              FINISHED
+	// go-hello    00000001  completed  success  2026-01-01 12:00:00  2026-01-01 12:00:00  2026-01-01 12:00:00
+	// go-hello-1  00000002  completed  success  2026-01-01 12:00:00  2026-01-01 12:00:00  2026-01-01 12:00:00
 }
 
 func Example_housekeeping() {

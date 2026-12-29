@@ -74,8 +74,8 @@ func TestCollectCmd_Run_Single(t *testing.T) {
 		wantFiles string
 		wantCount int
 	}{
-		{"patch_files", false, "ws-1 name/*.patch", filepath.Join("ws-1 name", "*.patch"), 3},
-		{"mbox", true, "ws-1 name.mbox", "ws-1 name.mbox", 1},
+		{"patch_files", false, "ws-1-name/*.patch", filepath.Join("ws-1-name", "*.patch"), 3},
+		{"mbox", true, "ws-1-name.mbox", "ws-1-name.mbox", 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -89,7 +89,7 @@ func TestCollectCmd_Run_Single(t *testing.T) {
 
 			assert.ErrVal(t, err).Nil().Fatal()
 			assert.ContainsAll(t, setup.stdout.String(),
-				"Collected 3 patch(es) from ws-1 name",
+				"Collected 3 patch(es) from ws-1-name",
 				"Apply with: git am "+filepath.Join(dir, tt.wantApply),
 			)
 			assert.Eq(t, testutil.DirCount(dir, tt.wantFiles), tt.wantCount)
@@ -113,7 +113,7 @@ func TestCollectCmd_Run_noCommits_writesNothing(t *testing.T) {
 	err := cmd.Run(setup.env)
 
 	assert.ErrVal(t, err).Nil().Fatal()
-	assert.Contains(t, setup.stdout.String(), "No commits to collect from workspace ws-1 name.")
+	assert.Contains(t, setup.stdout.String(), "No commits to collect from workspace ws-1-name.")
 	assert.NoPathExists(t, dir)
 }
 
