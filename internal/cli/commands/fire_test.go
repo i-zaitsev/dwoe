@@ -34,6 +34,8 @@ func TestFireCmd_Parse(t *testing.T) {
 		{"with_batch", []string{"-r", "/tmp/repo", "-w", "task.md", "-b", "my-batch"}, "/tmp/repo", "task.md", "", "", "my-batch"},
 		{"with_do", []string{"-r", "/tmp/repo", "--do", "fix it"}, "/tmp/repo", "", "fix it", "", ""},
 		{"do_only", []string{"--repo", "/tmp/repo", "--do", "merge patches"}, "/tmp/repo", "", "merge patches", "", ""},
+		{"do_without_repo", []string{"--do", "write a spec"}, "", "", "write a spec", "", ""},
+		{"work_without_repo", []string{"--work", "task.md"}, "", "task.md", "", "", ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -65,7 +67,22 @@ func TestFireCmd_Parse_DoAndWorkConflict(t *testing.T) {
 
 func TestFireCmd_Parse_Errors(t *testing.T) {
 	t.Parallel()
-	checkParseFails(t, func() cli.Command { return new(cmdFire) })
+	tests := []struct {
+		name    string
+		args    []string
+		wantErr string
+	}{
+		{"nil_args", nil, "fire: without --repo give --do or --work"},
+		{"empty_args", []string{}, "fire: without --repo give --do or --work"},
+		{"model_only", []string{"-m", "sonnet"}, "fire: without --repo give --do or --work"},
+		{"bad_flag", []string{"-badflag"}, "flag provided but not defined"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.ErrVal(t, new(cmdFire).Parse(tt.args)).Contains(tt.wantErr).Fatal()
+		})
+	}
 }
 
 func TestFireCmd_Run(t *testing.T) {
@@ -133,9 +150,10 @@ func TestFireCmd_ResolveWork_SingleFile(t *testing.T) {
 	// access it
 	t.Chdir(dir)
 
-	got, err := resolveWork("./task.md")
+	got, temp, err := resolveWork("./task.md")
 
 	assert.ErrVal(t, err).Nil().Fatal()
+	assert.False(t, temp)
 	assert.True(t, filepath.IsAbs(got))
 	data, _ := os.ReadFile(got)
 	assert.Eq(t, string(data), "do the thing")
@@ -147,9 +165,11 @@ func TestFireCmd_ResolveWork_Directory(t *testing.T) {
 	testutil.WriteFile(t, filepath.Join(dir, "a.md"), "first")
 	testutil.WriteFile(t, filepath.Join(dir, "b.md"), "second")
 
-	got, err := resolveWork(dir)
+	got, temp, err := resolveWork(dir)
 
 	assert.ErrVal(t, err).Nil().Fatal()
+	t.Cleanup(func() { _ = os.Remove(got) })
+	assert.True(t, temp)
 	data, _ := os.ReadFile(got)
 	content := string(data)
 	assert.ContainsAll(t, content, "a.md", "first", "b.md", "second")
@@ -229,4 +249,70 @@ func writeSourceTask(t *testing.T, src string) string {
 		Name:   "job",
 		Source: task.Source{LocalPath: src},
 	})
+}
+
+func TestFireCmd_Run_withoutRepo_startsEmpty(t *testing.T) {
+	tests := []struct {
+		name string
+		cmd  func(t *testing.T) *cmdFire
+	}{
+		{"do", func(_ *testing.T) *cmdFire {
+			return &cmdFire{do: "write a spec", batchID: "greenfield"}
+		}},
+		{"work_file", func(t *testing.T) *cmdFire {
+			workFile := filepath.Join(t.TempDir(), "task.md")
+			testutil.WriteFile(t, workFile, "write a spec")
+			return &cmdFire{work: workFile, batchID: "greenfield"}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setup := newCmdTestSetup(t)
+			cwd := t.TempDir()
+			testutil.WriteFile(t, filepath.Join(cwd, "MARKER"), "not a source")
+			t.Chdir(cwd)
+
+			assert.ErrVal(t, tt.cmd(t).Run(setup.env)).Nil().Fatal()
+
+			records, err := setup.store.List()
+			assert.ErrVal(t, err).Nil().Fatal()
+			assert.Len(t, records, 1)
+			work := records[0].Dir().Work()
+			assert.NoPathExists(t, filepath.Join(work, "MARKER"))
+			assert.Eq(t, mustGit(t, work, "rev-list", "--count", "HEAD"), "1")
+			assert.Eq(t, mustGit(t, work, "ls-tree", "-r", "HEAD"), "")
+			entries, err := os.ReadDir(work)
+			assert.ErrVal(t, err).Nil().Fatal()
+			assert.Len(t, entries, 1)
+			cfg, err := records[0].Dir().LoadTask()
+			assert.ErrVal(t, err).Nil().Fatal()
+			assert.Eq(t, cfg.Source.Empty, true)
+			assert.Eq(t, cfg.Source.LocalPath, "")
+			assert.Eq(t, cfg.Source.Repo, "")
+			head := mustGit(t, work, "rev-parse", "--short=7", "HEAD")
+			assert.Contains(t, setup.stdout.String(), "- Starts from: "+head+"\n")
+			rec, err := batch.LoadRecord(setup.dataDir, "greenfield")
+			assert.ErrVal(t, err).Nil().Fatal()
+			assert.Eq(t, rec.SourceDir, "")
+		})
+	}
+}
+
+func TestFireCmd_Run_workDir_removesTempFile(t *testing.T) {
+	setup := newCmdTestSetup(t)
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	work := t.TempDir()
+	testutil.WriteFile(t, filepath.Join(work, "a.md"), "first")
+	testutil.WriteFile(t, filepath.Join(work, "b.md"), "second")
+
+	cmd := &cmdFire{work: work}
+	assert.ErrVal(t, cmd.Run(setup.env)).Nil().Fatal()
+
+	left, err := filepath.Glob(filepath.Join(tmp, "TASK-*.md"))
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Len(t, left, 0)
+	records, err := setup.store.List()
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Len(t, records, 1)
 }

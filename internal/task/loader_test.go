@@ -115,3 +115,37 @@ func TestInitGlobal_PopulatesGitIdentity(t *testing.T) {
 	assert.Eq(t, cfg.Git.Name, name)
 	assert.Eq(t, cfg.Git.Email, email)
 }
+
+func TestLoad_sourceForms(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		yaml      string
+		sourceDir string
+		wantEmpty bool
+		wantErr   string
+	}{
+		{"empty", "source:\n  empty: true\n", "", true, ""},
+		{"empty_ignores_sourcedir", "source:\n  empty: true\n", "/fallback", true, ""},
+		{"empty_with_prompt_file", "source:\n  empty: true\n  prompt_file: p.md\n", "", true, ""},
+		{"no_source_section", "name: job\n", "", false, "give one of repo, local_path or empty: true"},
+		{"misspelled_local_path", "source:\n  localpath: ./repo\n", "", false, "give one of repo, local_path or empty: true"},
+		{"empty_and_local_path", "source:\n  empty: true\n  local_path: ./repo\n", "", true, "give one of repo, local_path or empty: true"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "task.yaml")
+			assert.ErrVal(t, os.WriteFile(path, []byte(tt.yaml), 0o644)).Nil().Fatal()
+
+			cfg, err := Load(path, NewGlobal(), WithFallbackSourceDir(tt.sourceDir))
+
+			assert.ErrVal(t, err).Nil().Fatal()
+			assert.Eq(t, cfg.Source.Empty, tt.wantEmpty)
+			if tt.sourceDir != "" {
+				assert.Eq(t, cfg.Source.LocalPath, "")
+			}
+			checkErr(t, cfg.Validate(), tt.wantErr)
+		})
+	}
+}

@@ -52,7 +52,7 @@ Commands:
   collect  [--dir DIR] <name|id> | --batch ID                           Copy the files of a run into a new folder
   create   <task.yaml>                                                  Create workspace from config
   destroy  <name|id>                                                    Remove workspace
-  fire     --repo <url|path> [flags]                                    Quick-start workspace from repo
+  fire     [--repo <url|path>] --do <prompt> | --work <path> [flags]    Quick-start workspace from repo
   inspect  <name|id>                                                    Show detailed workspace info
   list     [--format FMT]                                               List workspaces
   logs     <name|id>                                                    Show workspace logs

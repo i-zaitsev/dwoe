@@ -146,9 +146,9 @@ func withTaskConfig(src *Config) Opt {
 	}
 }
 
-// EnsureSource sets Source.LocalPath to dir when neither LocalPath nor Repo is configured.
+// EnsureSource sets Source.LocalPath to dir when none of LocalPath, Repo and Empty is configured.
 func (t *Config) EnsureSource(dir string) {
-	if dir != "" && t.Source.LocalPath == "" && t.Source.Repo == "" {
+	if dir != "" && t.Source.LocalPath == "" && t.Source.Repo == "" && !t.Source.Empty {
 		t.Source.LocalPath = dir
 	}
 }
@@ -277,27 +277,31 @@ func (t *Config) ResolvePaths(taskDir string) {
 }
 
 // Source specifies where the task's code comes from.
-// Either Repo or LocalPath must be set, but not both.
+// Exactly one of Repo, LocalPath and Empty must be set.
 type Source struct {
 	Repo       string `yaml:"repo,omitempty"`
 	LocalPath  string `yaml:"local_path,omitempty"`
+	Empty      bool   `yaml:"empty,omitempty"`
 	Branch     string `yaml:"branch,omitempty"`
 	PromptFile string `yaml:"prompt_file,omitempty"`
 	SpecFile   string `yaml:"spec_file,omitempty"`
 }
 
 // Validate checks that the source configuration is valid.
-// Either Repo or LocalPath must be set, but not both.
+// Exactly one of Repo, LocalPath and Empty must be set.
 // If Repo is set, Branch is required.
 func (s *Source) Validate() error {
 	if s == nil {
 		return errors.New("source is not configured")
 	}
-	if s.Repo == "" && s.LocalPath == "" {
-		return errors.New("either repo or local path should be provided")
+	given := 0
+	for _, set := range []bool{s.Repo != "", s.LocalPath != "", s.Empty} {
+		if set {
+			given++
+		}
 	}
-	if s.Repo != "" && s.LocalPath != "" {
-		return errors.New("repo and local path cannot be used together")
+	if given != 1 {
+		return errors.New("give one of repo, local_path or empty: true")
 	}
 	if s.Repo != "" && s.Branch == "" {
 		return errors.New("repo branch is not provided")

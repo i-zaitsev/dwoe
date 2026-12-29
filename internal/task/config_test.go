@@ -37,14 +37,34 @@ func TestSource_Validate(t *testing.T) {
 			wantErr: "",
 		},
 		{
+			name:    "valid empty source",
+			source:  Source{Empty: true},
+			wantErr: "",
+		},
+		{
+			name:    "empty source with prompt and spec files",
+			source:  Source{Empty: true, PromptFile: "/p.md", SpecFile: "/s.md"},
+			wantErr: "",
+		},
+		{
 			name:    "missing source",
 			source:  Source{},
-			wantErr: "either repo or local path should be provided",
+			wantErr: "give one of repo, local_path or empty: true",
 		},
 		{
 			name:    "both repo and local path",
 			source:  Source{Repo: "example/repo", LocalPath: "/path/to/local", Branch: "main"},
-			wantErr: "repo and local path cannot be used together",
+			wantErr: "give one of repo, local_path or empty: true",
+		},
+		{
+			name:    "empty with repo",
+			source:  Source{Empty: true, Repo: "example/repo", Branch: "main"},
+			wantErr: "give one of repo, local_path or empty: true",
+		},
+		{
+			name:    "empty with local path",
+			source:  Source{Empty: true, LocalPath: "/path/to/local"},
+			wantErr: "give one of repo, local_path or empty: true",
 		},
 		{
 			name:    "repo without branch",
@@ -95,7 +115,7 @@ func TestConfig_Validate(t *testing.T) {
 		{
 			"invalid source propagates",
 			build(func(t *Config) { t.Source = Source{} }),
-			"either repo or local path should be provided",
+			"give one of repo, local_path or empty: true",
 		},
 		{
 			"missing agent",
@@ -128,12 +148,14 @@ func TestWithFallbackSourceDir(t *testing.T) {
 		{"noop_when_local_path_set", Source{LocalPath: "/existing"}, "/fallback", "/existing"},
 		{"noop_when_repo_set", Source{Repo: "org/repo", Branch: "main"}, "/fallback", ""},
 		{"noop_when_dir_empty", Source{}, "", ""},
+		{"noop_when_empty_set", Source{Empty: true}, "/fallback", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			cfg := New("test", func(cfg *Config) { cfg.Source = tt.source }, WithFallbackSourceDir(tt.dir))
 			assert.Eq(t, cfg.Source.LocalPath, tt.wantPath)
+			assert.Eq(t, cfg.Source.Empty, tt.source.Empty)
 		})
 	}
 }

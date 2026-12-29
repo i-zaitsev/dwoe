@@ -56,6 +56,27 @@ func TestRunner_Create(t *testing.T) {
 	assert.Eq(t, mustGit(t, "-C", r.Dir().Work(), "log", "--oneline"), mustGit(t, "-C", src, "log", "--oneline"))
 }
 
+func TestRunner_Create_emptySource_startsWithOneEmptyCommit(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+
+	r, err := f.runner.Create(testTask(&task.Config{
+		Name:   "greenfield",
+		Source: task.Source{Empty: true},
+	}))
+
+	assert.ErrVal(t, err).Nil().Fatal()
+	work := r.Dir().Work()
+	assert.Eq(t, r.BaseRev, mustGit(t, "-C", work, "rev-parse", "HEAD"))
+	assert.Eq(t, mustGit(t, "-C", work, "rev-list", "--count", "HEAD"), "1")
+	assert.Eq(t, mustGit(t, "-C", work, "ls-tree", "-r", "HEAD"), "")
+	assert.Eq(t, mustGit(t, "-C", work, "status", "--porcelain", "--ignored"), "")
+	entries, err := os.ReadDir(work)
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Len(t, entries, 1)
+	assert.Eq(t, entries[0].Name(), ".git")
+}
+
 func TestRunner_Create_sourceRefused_leavesNothing(t *testing.T) {
 	t.Parallel()
 

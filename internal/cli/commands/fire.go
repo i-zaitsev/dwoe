@@ -5,6 +5,7 @@
 package commands
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -37,7 +38,7 @@ func newCmdFire() *cmdFire {
 
 func (c *cmdFire) Name() string { return "fire" }
 func (c *cmdFire) Desc() string { return "Quick-start workspace from repo" }
-func (c *cmdFire) Args() string { return "--repo <url|path> [flags]" }
+func (c *cmdFire) Args() string { return "[--repo <url|path>] --do <prompt> | --work <path> [flags]" }
 
 func (c *cmdFire) Parse(args []string) error {
 	fs := cmd.NewFlagSet(c)
@@ -55,8 +56,8 @@ func (c *cmdFire) Parse(args []string) error {
 	if err != nil {
 		return cmd.ScopedError(c, err)
 	}
-	if c.repo == "" {
-		return cmd.ScopedError(c, cmd.ArgMissing("--repo"))
+	if c.repo == "" && c.do == "" && c.work == "" {
+		return cmd.ScopedError(c, errors.New("without --repo give --do or --work"))
 	}
 	if c.do != "" && c.work != "" {
 		return cmd.ScopedError(c, cmd.ArgMutuallyExclusive("--do", "--work"))
@@ -90,16 +91,22 @@ func (c *cmdFire) Run(e *cli.Env) error {
 	if c.do != "" {
 		seed.Agent.TaskPrompt = c.do
 	} else if c.work != "" {
-		promptFile, err := resolveWork(c.work)
+		promptFile, temp, err := resolveWork(c.work)
 		if err != nil {
 			return cmd.ScopedError(c, err)
 		}
+		if temp {
+			defer removeTmpFile(promptFile)
+		}
 		seed.Source.PromptFile = promptFile
 	}
-	if isRepoURL(c.repo) {
+	switch {
+	case c.repo == "":
+		seed.Source.Empty = true
+	case isRepoURL(c.repo):
 		seed.Source.Repo = c.repo
 		seed.Source.Branch = "main"
-	} else {
+	default:
 		abs, errAbs := filepath.Abs(c.repo)
 		if errAbs != nil {
 			return cmd.ScopedError(c, fmt.Errorf("resolve repo path: %w", errAbs))
@@ -164,26 +171,33 @@ func isRepoURL(s string) bool {
 	return strings.Contains(s, "://") || strings.HasPrefix(s, "git@")
 }
 
-func resolveWork(path string) (string, error) {
+func resolveWork(path string) (string, bool, error) {
 	info, err := os.Stat(path)
 	if err != nil {
-		return "", fmt.Errorf("work path: %w", err)
+		return "", false, fmt.Errorf("work path: %w", err)
 	}
 	if !info.IsDir() {
-		return filepath.Abs(path)
+		abs, errAbs := filepath.Abs(path)
+		return abs, false, errAbs
 	}
 
 	content, errCat := catFiles(path)
 	if errCat != nil {
-		return "", errCat
+		return "", false, errCat
 	}
 
 	tmpName, errTmp := writeTmpFile(content)
 	if errTmp != nil {
-		return "", errTmp
+		return "", false, errTmp
 	}
 
-	return tmpName, nil
+	return tmpName, true, nil
+}
+
+func removeTmpFile(path string) {
+	if err := os.Remove(path); err != nil {
+		slog.Warn("cli: fire: remove temp file", "path", path, "err", err)
+	}
 }
 
 func catFiles(path string) (string, error) {
@@ -229,6 +243,10 @@ func printStartsFrom(e *cli.Env, ws *run.Run) {
 	source := ws.Task.Source.LocalPath
 	if source == "" {
 		source = ws.Task.Source.Repo
+	}
+	if source == "" {
+		e.Print("- Starts from: %s\n", shortRev(ws.BaseRev))
+		return
 	}
 	e.Print("- Starts from: %s of %s\n", shortRev(ws.BaseRev), source)
 }

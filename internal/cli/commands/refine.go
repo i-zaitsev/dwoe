@@ -54,7 +54,7 @@ func (c *cmdRefine) Run(e *cli.Env) error {
 
 	prompt := c.do
 	if c.work != "" {
-		resolved, err := resolveWork(c.work)
+		resolved, _, err := resolveWork(c.work)
 		if err != nil {
 			return cmd.ScopedError(c, err)
 		}
