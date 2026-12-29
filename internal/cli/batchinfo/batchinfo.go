@@ -52,8 +52,8 @@ func Collect(e *cli.Env, rec *batch.Record, work func(*run.Run) (int, error)) []
 
 // Report prints one line per result and returns the number of results with
 // a nonzero N and the number of failed ones. The unit is the label of N,
-// e.g. "patch(es)"; a result with zero N is printed as "no commits".
-func Report(e *cli.Env, results []Result, unit string) (written, failed int) {
+// e.g. "patch(es)"; a result with zero N is printed as none, e.g. "no commits".
+func Report(e *cli.Env, results []Result, unit, none string) (written, failed int) {
 	nameWidth, taskWidth := 0, 0
 	for _, res := range results {
 		nameWidth = max(nameWidth, len(runName(res)))
@@ -70,7 +70,7 @@ func Report(e *cli.Env, results []Result, unit string) (written, failed int) {
 			outcome = "failed: " + first
 			failed++
 		case res.N == 0:
-			outcome = "no commits"
+			outcome = none
 		default:
 			outcome = fmt.Sprintf("%d %s", res.N, unit)
 			written++

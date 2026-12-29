@@ -110,7 +110,7 @@ func (c *cmdPatches) runBatch(e *cli.Env) error {
 	results := batchinfo.Collect(e, rec, c.export)
 
 	e.Print("Patches of batch %s:\n", rec.ID)
-	written, failed := batchinfo.Report(e, results, "patch(es)")
+	written, failed := batchinfo.Report(e, results, "patch(es)", "no commits")
 	e.Print("\nWrote %d of %d into %s\n", written, len(results), c.dir)
 	e.Print("Only commits are exported. For files that were not committed: %s collect --batch %s\n", cli.Prog, rec.ID)
 

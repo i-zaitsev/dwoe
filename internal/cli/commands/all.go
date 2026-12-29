@@ -16,6 +16,7 @@ import (
 func Registry() (map[string]cli.Command, error) {
 	subcommands := []cli.Command{
 		new(cmdBatch),
+		new(cmdCollect),
 		new(cmdPatches),
 		newCmdFire(),
 		new(cmdCreate),

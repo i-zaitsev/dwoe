@@ -49,6 +49,7 @@ Flags:
 
 Commands:
   batch    <dir>                                                        Run all task files in parallel
+  collect  [--dir DIR] <name|id> | --batch ID                           Copy the files of a run into a new folder
   create   <task.yaml>                                                  Create workspace from config
   destroy  <name|id>                                                    Remove workspace
   fire     --repo <url|path> [flags]                                    Quick-start workspace from repo
@@ -71,10 +72,11 @@ Commands:
 * Use `dwoe list` to show the list of running and finished workers.
 * Use `dwoe inspect <name|id>` to get information about the worker.
 * Use `dwoe sync` to record the outcome of workers that finished while nothing was attached to them, for example after `fire` or `run --detach`.
-* The `list`, `status`, `inspect`, `logs`, `patches`, and `web` commands only read the data directory. They work without Docker and never change a worker.
+* The `list`, `status`, `inspect`, `logs`, `patches`, `collect`, and `web` commands only read the data directory. They work without Docker and never change a worker.
 * The `refine` command syncs its own worker first, and declines one that is still running. `patches` declines a worker that is still running.
 * Use `dwoe patches <name|id>` to get the commits of a worker as patch files in a new folder `./patches/<name>`, or as one new file with `--mbox`. An existing folder or file is never touched.
 * The patches are never applied by `dwoe`: use `git am` to apply them to a repository.
+* Use `dwoe collect <name|id>` to copy the files of a worker, committed or not, into a new folder `./<name>`. It runs no git and leaves out only `.git`, links and special files.
 
 Each `dwoe fire|run` starts two containers:
 * The one with the agentic loop implementing the task, and
