@@ -110,7 +110,8 @@ func newPlan(spec sandbox.Spec) (plan, error) {
 	}
 
 	for _, f := range spec.Files {
-		host := filepath.Join(spec.Scratch, filepath.Base(f.Path))
+		host := filepath.Join(spec.Scratch, "files", filepath.FromSlash(f.Path))
+		p.Dirs = append(p.Dirs, filepath.Dir(host))
 		p.Files = append(p.Files, hostFile{Path: host, Content: f.Content})
 		p.Agent.Mounts = append(p.Agent.Mounts, Mount{Source: host, Target: f.Path, ReadOnly: true})
 	}

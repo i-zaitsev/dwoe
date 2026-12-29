@@ -153,7 +153,7 @@ func (f *fixture) started(t *testing.T, name string) *run.Run {
 	t.Helper()
 	r, err := f.runner.Create(testTask(&task.Config{
 		Name:   name,
-		Source: task.Source{LocalPath: t.TempDir()},
+		Source: task.Source{LocalPath: testutil.GitRepo(t, nil)},
 	}))
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.ErrVal(t, f.runner.Start(context.Background(), r.ID)).Nil().Fatal()

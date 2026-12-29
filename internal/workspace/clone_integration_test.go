@@ -21,29 +21,22 @@ func TestGit_CloneRepo(t *testing.T) {
 	assert.ErrVal(t, err).Nil().Fatal()
 }
 
-func TestGit_CloneAndCopy(t *testing.T) {
+func TestGit_CloneAndCloneLocal(t *testing.T) {
 	t.Parallel()
 	cloneDir := t.TempDir()
-	copyDir := t.TempDir()
+	childDir := filepath.Join(t.TempDir(), "child")
 
 	assert.ErrVal(t, CloneRepo("https://github.com/i-zaitsev/url.git", cloneDir, "main")).Nil().Fatal()
-	assert.ErrVal(t, CopyLocalDir(cloneDir, copyDir)).Nil().Fatal()
-
-	if _, err := os.Stat(filepath.Join(cloneDir, ".git")); err != nil {
-		t.Fatal("clone missing .git")
-	}
-	if _, err := os.Stat(filepath.Join(copyDir, ".git")); err == nil {
-		t.Fatal("copy should not have .git")
-	}
+	assert.ErrVal(t, CloneLocal(cloneDir, childDir)).Nil().Fatal()
 
 	for _, f := range []string{"go.mod", "url.go"} {
 		src, err := os.ReadFile(filepath.Join(cloneDir, f))
 		if err != nil {
 			t.Fatalf("read clone/%s: %v", f, err)
 		}
-		dst, err := os.ReadFile(filepath.Join(copyDir, f))
+		dst, err := os.ReadFile(filepath.Join(childDir, f))
 		if err != nil {
-			t.Fatalf("read copy/%s: %v", f, err)
+			t.Fatalf("read child/%s: %v", f, err)
 		}
 		if string(src) != string(dst) {
 			t.Fatalf("%s content mismatch", f)

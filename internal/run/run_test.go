@@ -10,6 +10,7 @@ import (
 	"github.com/i-zaitsev/dwoe/internal/sandbox"
 	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/task/provider"
+	"github.com/i-zaitsev/dwoe/internal/testutil"
 	"github.com/i-zaitsev/pkg/assert"
 )
 
@@ -74,8 +75,11 @@ func TestRun_SandboxSpec(t *testing.T) {
 		"GIT_USER_NAME":  "dev",
 		"GIT_USER_EMAIL": "dev@example.com",
 	}, spec.Env)
-	assert.Len(t, spec.Files, 1)
-	assert.Eq(t, spec.Files[0].Path, settingsPath)
+	paths := make([]string, len(spec.Files))
+	for i, f := range spec.Files {
+		paths[i] = f.Path
+	}
+	assert.NoDiff(t, []string{"/home/agent/.claude/CLAUDE.md", "/home/agent/.codex/AGENTS.md", settingsPath}, paths)
 }
 
 func TestRun_SandboxSpec_usesHostEnvAndPromptFile(t *testing.T) {
@@ -89,15 +93,23 @@ func TestRun_SandboxSpec_usesHostEnvAndPromptFile(t *testing.T) {
 		}
 		cfg.Source = task.Source{PromptFile: "TASK.md"}
 	})
+	r.BasePath = t.TempDir()
+	testutil.WriteFile(t, r.Dir().TaskFile("TASK.md"), "do it")
 
 	spec, err := r.SandboxSpec(func(key string) string { return host[key] })
 
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Eq(t, spec.Command[0], "codex")
-	assert.Eq(t, spec.Command[2], "Follow the instructions in TASK.md")
+	assert.Eq(t, spec.Command[2], "Follow the instructions in /task/TASK.md")
 	assert.Eq(t, spec.Env["CODEX_API_KEY"], "sk-codex-test")
 	assert.Eq(t, spec.Env["TOKEN"], "secret")
-	assert.Len(t, spec.Files, 0)
+	files := make(map[string]string)
+	for _, f := range spec.Files {
+		files[f.Path] = string(f.Content)
+	}
+	assert.Eq(t, files["/task/TASK.md"], "do it")
+	assert.Contains(t, files["/home/agent/.codex/AGENTS.md"], "Commit")
+	assert.Eq(t, len(files), 3)
 }
 
 func TestRun_SandboxSpec_invalidResources_fails(t *testing.T) {

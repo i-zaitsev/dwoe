@@ -74,7 +74,6 @@ func TestRunner_Lifecycle(t *testing.T) {
 	runner, store := newRunner(t)
 
 	cfg := testConfig(t)
-	testutil.WriteFile(t, filepath.Join(cfg.Source.LocalPath, "hello.txt"), "hi")
 
 	ws, err := runner.Create(cfg)
 	assert.ErrVal(t, err).Nil().Fatal()
@@ -84,10 +83,11 @@ func TestRunner_Lifecycle(t *testing.T) {
 	if !testutil.FileExists(ws.BasePath) {
 		t.Fatalf("workspace base path does not exist: %s", ws.BasePath)
 	}
-	for _, name := range []string{"hello.txt", "CLAUDE.md"} {
-		if !testutil.FileExists(filepath.Join(ws.Dir().Work(), name)) {
-			t.Fatalf("%s is not in the workspace", name)
-		}
+	if !testutil.FileExists(filepath.Join(ws.Dir().Work(), "hello.txt")) {
+		t.Fatal("hello.txt is not in the workspace")
+	}
+	if testutil.FileExists(filepath.Join(ws.Dir().Work(), "CLAUDE.md")) {
+		t.Fatal("dwoe wrote CLAUDE.md into the workspace")
 	}
 
 	assert.ErrVal(t, runner.Start(ctx, ws.ID)).Nil().Fatal()
@@ -157,7 +157,7 @@ func testConfig(t *testing.T) *task.Config {
 		Name:        "integration-test-task",
 		Description: "Integration test task",
 		Source: task.Source{
-			LocalPath: t.TempDir(),
+			LocalPath: testutil.GitRepo(t, map[string]string{"hello.txt": "hi"}),
 		},
 		Agent: &task.Agent{
 			Provider: provider.Provider{Model: "claude-sonnet-4-6"},

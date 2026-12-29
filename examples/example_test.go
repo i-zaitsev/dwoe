@@ -59,6 +59,7 @@ func Example_fireQuickstart() {
 	// $ dwoe fire --repo ./src --work task.md
 	// Started workspace: witty-crisp-shark
 	// - ID: 00000001-0000-4000-8000-000000000000
+	// - Starts from: b6705c3 of <out>/01-fire-quickstart/project/src
 	// View logs: dwoe logs 00000001-0000-4000-8000-000000000000
 	// $ dwoe list
 	// NAME               ID        STATUS     EXIT     CREATED              STARTED              FINISHED
@@ -67,7 +68,7 @@ func Example_fireQuickstart() {
 	// Synced 1 workspace(s):
 	//   witty-crisp-shark        completed
 	// $ dwoe logs 00000001
-	// noop agent: Follow the instructions in task.md
+	// noop agent: Follow the instructions in /task/task.md
 	// noop agent: committed NOOP.md
 }
 
@@ -81,9 +82,10 @@ func Example_singleTask() {
 	// $ dwoe run task.yaml
 	// Workspace started: go-hello
 	// - ID: 00000001-0000-4000-8000-000000000000
+	// - Starts from: ab343ef of <out>/02-single-task/project/repo
 	// - Status: running
 	// - Path: <out>/02-single-task/data/workspaces/00000001-0000-4000-8000-000000000000
-	// noop agent: Follow the instructions in prompt.md
+	// noop agent: Follow the instructions in /task/prompt.md
 	// noop agent: committed NOOP.md
 	// Workspace go-hello: completed (exit code 0)
 	// $ dwoe status go-hello
@@ -116,6 +118,7 @@ func Example_pythonTask() {
 	// $ dwoe run --detach task.yaml
 	// Workspace started: python-calc
 	// - ID: 00000001-0000-4000-8000-000000000000
+	// - Starts from: b6705c3 of <out>/03-python-task/project/repo
 	// - Status: running
 	// - Path: <out>/03-python-task/data/workspaces/00000001-0000-4000-8000-000000000000
 	// View logs: dwoe logs 00000001-0000-4000-8000-000000000000
@@ -126,7 +129,7 @@ func Example_pythonTask() {
 	// Synced 1 workspace(s):
 	//   python-calc              completed
 	// $ dwoe logs python-calc
-	// noop agent: Follow the instructions in prompt.md
+	// noop agent: Follow the instructions in /task/prompt.md
 	// noop agent: committed NOOP.md
 }
 
@@ -142,16 +145,19 @@ func Example_batchParallel() {
 	// batch: discovered 3 task(s) in .
 	// Workspace started: witty-crisp-shark
 	// - ID: 00000001-0000-4000-8000-000000000000
+	// - Starts from: 5242852 of <out>/04-batch-parallel/project/repo
 	// - Status: running
 	// - Path: <out>/04-batch-parallel/data/workspaces/00000001-0000-4000-8000-000000000000
 	// View logs: dwoe logs 00000001-0000-4000-8000-000000000000
 	// Workspace started: tough-hardy-stork
 	// - ID: 00000002-0000-4000-8000-000000000000
+	// - Starts from: 5242852 of <out>/04-batch-parallel/project/repo
 	// - Status: running
 	// - Path: <out>/04-batch-parallel/data/workspaces/00000002-0000-4000-8000-000000000000
 	// View logs: dwoe logs 00000002-0000-4000-8000-000000000000
 	// Workspace started: super-crisp-lobster
 	// - ID: 00000003-0000-4000-8000-000000000000
+	// - Starts from: 5242852 of <out>/04-batch-parallel/project/repo
 	// - Status: running
 	// - Path: <out>/04-batch-parallel/data/workspaces/00000003-0000-4000-8000-000000000000
 	// View logs: dwoe logs 00000003-0000-4000-8000-000000000000
@@ -190,13 +196,13 @@ func Example_collectPatches() {
 	x.dwoe("run", "-d", "task.yaml")
 	x.dwoe("collect", "slugify")
 	x.dwoe("collect", "--mbox", "slugify")
-	x.git("repo", "init", "--quiet", "--initial-branch", "main")
 	x.git("repo", "-c", "user.name=Owner", "-c", "user.email=owner@test.dev", "am", "../patches/slugify.mbox")
 	x.git("repo", "log", "--format=%s")
 	// Output:
 	// $ dwoe run -d task.yaml
 	// Workspace started: slugify
 	// - ID: 00000001-0000-4000-8000-000000000000
+	// - Starts from: 48b65b2 of <out>/05-collect-patches/project/repo
 	// - Status: running
 	// - Path: <out>/05-collect-patches/data/workspaces/00000001-0000-4000-8000-000000000000
 	// View logs: dwoe logs 00000001-0000-4000-8000-000000000000
@@ -206,12 +212,11 @@ func Example_collectPatches() {
 	// $ dwoe collect --mbox slugify
 	// Collected 1 patch(es) from slugify
 	// Apply with: git am patches/slugify.mbox
-	// $ git init --quiet --initial-branch main
 	// $ git -c user.name=Owner -c user.email=owner@test.dev am ../patches/slugify.mbox
-	// applying to an empty history
 	// Applying: noop: record the prompt
 	// $ git log --format=%s
 	// noop: record the prompt
+	// Initial commit
 }
 
 func Example_batchAndMerge() {
@@ -226,11 +231,13 @@ func Example_batchAndMerge() {
 	// batch: discovered 2 task(s) in .
 	// Workspace started: witty-crisp-shark
 	// - ID: 00000001-0000-4000-8000-000000000000
+	// - Starts from: 782b8a6 of <out>/06-batch-and-merge/project/repo
 	// - Status: running
 	// - Path: <out>/06-batch-and-merge/data/workspaces/00000001-0000-4000-8000-000000000000
 	// View logs: dwoe logs 00000001-0000-4000-8000-000000000000
 	// Workspace started: tough-hardy-stork
 	// - ID: 00000002-0000-4000-8000-000000000000
+	// - Starts from: 782b8a6 of <out>/06-batch-and-merge/project/repo
 	// - Status: running
 	// - Path: <out>/06-batch-and-merge/data/workspaces/00000002-0000-4000-8000-000000000000
 	// View logs: dwoe logs 00000002-0000-4000-8000-000000000000
@@ -250,6 +257,7 @@ func Example_batchAndMerge() {
 	// $ dwoe fire --repo ./repo --batch 00000003-0000-4000-8000-000000000000 --do Apply the patches and commit the merged result.
 	// Started workspace: super-crisp-lobster
 	// - ID: 00000004-0000-4000-8000-000000000000
+	// - Starts from: 782b8a6 of <out>/06-batch-and-merge/project/repo
 	// - Batch: 00000003-0000-4000-8000-000000000000
 	// View logs: dwoe logs 00000004-0000-4000-8000-000000000000
 	// $ dwoe collect --batch 00000003-0000-4000-8000-000000000000 --dir ./merged
@@ -273,6 +281,7 @@ func Example_customPrompt() {
 	// $ dwoe create task.yaml
 	// Workspace created: custom-prompt
 	// - ID: 00000001-0000-4000-8000-000000000000
+	// - Starts from: 2cebe06 of <out>/07-custom-prompt/project/repo
 	// - Status: pending
 	// - Path: <out>/07-custom-prompt/data/workspaces/00000001-0000-4000-8000-000000000000
 	// Run 'dwoe start custom-prompt' to start the task.
@@ -310,6 +319,7 @@ func Example_refine() {
 	// $ dwoe run --detach task.yaml
 	// Workspace started: go-hello
 	// - ID: 00000001-0000-4000-8000-000000000000
+	// - Starts from: ab343ef of <out>/refine/project/repo
 	// - Status: running
 	// - Path: <out>/refine/data/workspaces/00000001-0000-4000-8000-000000000000
 	// View logs: dwoe logs 00000001-0000-4000-8000-000000000000
@@ -317,6 +327,7 @@ func Example_refine() {
 	// Refining workspace: go-hello-1
 	// - ID: 00000002-0000-4000-8000-000000000000
 	// - Parent: go-hello
+	// - Continues from: 623cefa of go-hello (1 commit since its start)
 	// - Status: running
 	// - Path: <out>/refine/data/workspaces/00000002-0000-4000-8000-000000000000
 	// View logs: dwoe logs 00000002-0000-4000-8000-000000000000
@@ -360,6 +371,7 @@ func Example_housekeeping() {
 	// $ dwoe fire --repo ./src --do say ok
 	// Started workspace: witty-crisp-shark
 	// - ID: 00000001-0000-4000-8000-000000000000
+	// - Starts from: b6705c3 of <out>/housekeeping/project/src
 	// View logs: dwoe logs 00000001-0000-4000-8000-000000000000
 	// $ dwoe status no-such-workspace
 	// error: status: no-such-workspace: not found
@@ -373,6 +385,7 @@ func Example_housekeeping() {
 	// $ dwoe fire --repo ./src --do say ok again
 	// Started workspace: witty-crisp-shark
 	// - ID: 00000002-0000-4000-8000-000000000000
+	// - Starts from: b6705c3 of <out>/housekeeping/project/src
 	// View logs: dwoe logs 00000002-0000-4000-8000-000000000000
 	// $ dwoe destroy --all
 	// error: destroy: --all: missing argument: --force
@@ -451,7 +464,36 @@ func newExampleIn(project, folder string) *example {
 		}
 		return os.WriteFile(target, data, 0o644)
 	}))
+	for _, sub := range []string{"src", "repo"} {
+		if _, errStat := os.Stat(filepath.Join(x.dir, sub)); errStat == nil {
+			x.commitAll(sub)
+		}
+	}
 	return x
+}
+
+// commitAll makes the folder sub of the project a repository with all its
+// files in one commit, with a fixed author and date, so that its hash is the
+// same on every run.
+func (x *example) commitAll(sub string) {
+	for _, args := range [][]string{
+		{"init", "--quiet", "--initial-branch", "main"},
+		{"add", "--all"},
+		{"-c", "user.name=Owner", "-c", "user.email=owner@test.dev", "commit", "--quiet", "-m", "Initial commit"},
+	} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = filepath.Join(x.dir, sub)
+		cmd.Env = []string{
+			"PATH=" + os.Getenv("PATH"),
+			"GIT_CONFIG_GLOBAL=" + os.DevNull,
+			"GIT_CONFIG_NOSYSTEM=1",
+			"GIT_AUTHOR_DATE=2026-01-01T12:00:00Z",
+			"GIT_COMMITTER_DATE=2026-01-01T12:00:00Z",
+		}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			panic(fmt.Sprintf("git %v: %v\n%s", args, err, out))
+		}
+	}
 }
 
 // dwoe runs the binary in the project folder and prints the command line, its
@@ -479,6 +521,8 @@ func (x *example) command(args ...string) *exec.Cmd {
 		"DWOE_LOGLEVEL=error",
 		"DWOE_TEST_CLOCK=2026-01-01T12:00:00Z",
 		"DWOE_TEST_SEED=1",
+		"GIT_AUTHOR_DATE=2026-01-01T12:00:00Z",
+		"GIT_COMMITTER_DATE=2026-01-01T12:00:00Z",
 	}
 	return cmd
 }

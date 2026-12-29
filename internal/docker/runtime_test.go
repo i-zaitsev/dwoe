@@ -137,6 +137,6 @@ func TestPlan_write(t *testing.T) {
 
 	assert.Contains(t, testutil.ReadFile(t, filepath.Join(dir, "proxy", "squid.conf")), "http_port 3128")
 	assert.Contains(t, testutil.ReadFile(t, filepath.Join(dir, "proxy", "allowlist.txt")), "example.com")
-	assert.Eq(t, testutil.ReadFile(t, filepath.Join(dir, "settings.json")), "{}")
+	assert.Eq(t, testutil.ReadFile(t, filepath.Join(dir, "files", "home", "agent", ".claude", "settings.json")), "{}")
 	assert.PathExists(t, filepath.Join(dir, "logs", "proxy"))
 }

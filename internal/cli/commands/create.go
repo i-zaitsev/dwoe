@@ -83,6 +83,9 @@ func (c *cmdCreate) Run(e *cli.Env) error {
 
 	e.Print("Workspace %s: %s\n", verb, ws.Name)
 	e.Print("- ID: %s\n", ws.ID)
+	if taskCfg.PolicyRequiresNew() {
+		printStartsFrom(e, ws)
+	}
 	e.Print("- Status: %s\n", ws.Status)
 	e.Print("- Path: %s\n", ws.BasePath)
 	e.Print("Run '%s start %s' to start the task.\n", cli.Prog, ws.Name)

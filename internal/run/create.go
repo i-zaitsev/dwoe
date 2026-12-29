@@ -11,24 +11,20 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"github.com/i-zaitsev/dwoe/internal/namegen"
+	"github.com/i-zaitsev/dwoe/internal/run/rundir"
 	"github.com/i-zaitsev/dwoe/internal/task"
-	"github.com/i-zaitsev/dwoe/internal/template"
 	"github.com/i-zaitsev/dwoe/internal/workspace"
 )
 
-const (
-	// guidelinesFile is the name of the agent guidelines in the workspace.
-	guidelinesFile = "CLAUDE.md"
-	// resumeStopTimeout bounds the stop of a running run before it is resumed.
-	resumeStopTimeout = 30 * time.Second
-)
+// resumeStopTimeout bounds the stop of a running run before it is resumed.
+const resumeStopTimeout = 30 * time.Second
 
-// Create makes a new pending run of the task: it picks a free name, prepares
-// the workspace with a baseline commit, and stores the task and the record.
+// Create makes a new pending run of the task: it picks a free name, clones the
+// source into the workspace, and stores the task, its prompt and spec files and
+// the record.
 // Nothing is left behind on failure.
 func (r *Runner) Create(cfg *task.Config) (*Run, error) {
 	slog.Info("run: create", "name", cfg.Name)
@@ -42,17 +38,16 @@ func (r *Runner) Create(cfg *task.Config) (*Run, error) {
 	cfg.Name = name
 
 	rec := r.newRecord(name, r.now())
-	files, err := taskFiles(cfg)
-	if err == nil {
-		err = r.populate(rec, cfg, func(dir string) (string, error) {
-			return workspace.Prepare(workspace.Source{
-				Dir:    cfg.Source.LocalPath,
-				Repo:   cfg.Source.Repo,
-				Branch: cfg.Source.Branch,
-				Files:  files,
-			}, dir, workspace.Author{Name: cfg.Git.Name, Email: cfg.Git.Email})
-		})
-	}
+	err = r.populate(rec, cfg, func(dir string) (string, error) {
+		if errFiles := storeTaskFiles(rec.Dir(), cfg, func(path string) string { return path }); errFiles != nil {
+			return "", errFiles
+		}
+		return workspace.Prepare(workspace.Source{
+			Dir:    cfg.Source.LocalPath,
+			Repo:   cfg.Source.Repo,
+			Branch: cfg.Source.Branch,
+		}, dir, workspace.Author{Name: cfg.Git.Name, Email: cfg.Git.Email})
+	})
 	if err != nil {
 		return nil, fmt.Errorf("workspace: %w", err)
 	}
@@ -111,9 +106,10 @@ func (r *Runner) FindOrCreate(ctx context.Context, cfg *task.Config) (*Run, erro
 }
 
 // Refine creates a pending run that continues the work of the closed run
-// parentNameOrID with a new prompt. The child starts from a copy of the
-// workspace of the parent. Its name is explicitName, or else the name of the
-// parent, with a suffix when the name is taken.
+// parentNameOrID with a new prompt. The workspace of the child is a clone of
+// the workspace of the parent and starts from the start commit of the parent.
+// Its name is explicitName, or else the name of the parent, with a suffix when
+// the name is taken.
 func (r *Runner) Refine(ctx context.Context, parentNameOrID, prompt, explicitName string) (*Run, error) {
 	if prompt == "" {
 		return nil, errors.New("refine: prompt cannot be empty")
@@ -139,7 +135,10 @@ func (r *Runner) Refine(ctx context.Context, parentNameOrID, prompt, explicitNam
 	rec := r.newRecord(cfg.Name, r.now())
 	rec.ParentID = parent.ID
 	err = r.populate(rec, &cfg, func(dir string) (string, error) {
-		return parent.BaseRev, workspace.CopyTree(parent.Dir().Work(), dir)
+		if errFiles := storeTaskFiles(rec.Dir(), &cfg, parent.Dir().TaskFile); errFiles != nil {
+			return "", errFiles
+		}
+		return parent.BaseRev, workspace.CloneLocal(parent.Dir().Work(), dir)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("refine: %w", err)
@@ -204,29 +203,27 @@ func (r *Runner) populate(rec *Record, cfg *task.Config, fill func(workDir strin
 	return nil
 }
 
-// taskFiles returns the files to add to the workspace of the task: the prompt
-// and spec files under their base names, and the agent guidelines. It rewrites
-// the paths in the task to those base names.
-func taskFiles(cfg *task.Config) (map[string][]byte, error) {
-	files := make(map[string][]byte)
+// storeTaskFiles copies the prompt and spec files of cfg, found with locate,
+// into dir under their base names, and rewrites the paths in cfg to those
+// names.
+func storeTaskFiles(dir rundir.Dir, cfg *task.Config, locate func(string) string) error {
 	for _, src := range []*string{&cfg.Source.PromptFile, &cfg.Source.SpecFile} {
 		if *src == "" {
 			continue
 		}
-		data, err := os.ReadFile(*src)
+		data, err := os.ReadFile(locate(*src))
 		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", *src, err)
+			return fmt.Errorf("read %s: %w", *src, err)
 		}
 		base := filepath.Base(*src)
-		files[base] = data
+		dst := dir.TaskFile(base)
+		if err = os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
+		}
+		if err = os.WriteFile(dst, data, 0o644); err != nil {
+			return err
+		}
 		*src = base
 	}
-	guidelines, err := template.GuidelinesMD(&template.Data{
-		AllowedDomains: slices.Concat(cfg.Network.Proxy.AllowList, cfg.Network.AllowListExtra),
-	})
-	if err != nil {
-		return nil, err
-	}
-	files[guidelinesFile] = guidelines
-	return files, nil
+	return nil
 }

@@ -113,7 +113,8 @@ func TestRefineCmd_Parse_UnknownFlag(t *testing.T) {
 
 func createCompletedParent(t *testing.T, setup *cmdTestSetup, id string) {
 	t.Helper()
-	setup.seed(t, id, "completed", refineNow())
+	rec := setup.seed(t, id, "completed", refineNow())
+	setup.commitWork(t, rec, 0)
 }
 
 func refineNow() *time.Time {
@@ -211,4 +212,34 @@ func TestRefineCmd_Run_Attached(t *testing.T) {
 
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.ContainsAll(t, setup.stdout.String(), "log-line-1", "completed")
+}
+
+func TestRefineCmd_Run_continuesFrom(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		commits int
+		want    string
+	}{
+		{"no_commits", 0, "(no commits since its start)"},
+		{"one_commit", 1, "(1 commit since its start)"},
+		{"three_commits", 3, "(3 commits since its start)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			setup := newCmdTestSetup(t)
+			rec := setup.seed(t, "ws-done", "completed", refineNow())
+			setup.commitWork(t, rec, tt.commits)
+			testutil.WriteFile(t, filepath.Join(rec.Dir().Work(), "left.txt"), "not committed")
+			head := mustGit(t, rec.Dir().Work(), "rev-parse", "--short=7", "HEAD")
+			cmd := &cmdRefine{parentNameOrID: "ws-done", do: "extend it", detach: true}
+
+			err := cmd.Run(setup.env)
+
+			assert.ErrVal(t, err).Nil().Fatal()
+			assert.Contains(t, setup.stdout.String(), "- Continues from: "+head+" of ws-done-name "+tt.want+"\n")
+		})
+	}
 }

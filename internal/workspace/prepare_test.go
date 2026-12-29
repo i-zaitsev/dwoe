@@ -5,9 +5,11 @@
 package workspace
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/i-zaitsev/dwoe/internal/testutil"
@@ -29,99 +31,182 @@ func headOf(t *testing.T, dir string) string {
 	return gitLines(t, "-C", dir, "rev-parse", "HEAD")[0]
 }
 
-func TestPrepare_localDir_commitsBaseline(t *testing.T) {
-	t.Parallel()
+// dirtySource returns a repository with tracked files, a tracked link and a
+// tracked .DS_Store, and then a modified tracked file, an untracked file, an
+// ignored file and a .env on top.
+func dirtySource(t *testing.T) string {
+	t.Helper()
+	src := testutil.GitRepo(t, map[string]string{
+		"main.go":    "package main",
+		"pkg/lib.go": "package pkg",
+		".gitignore": "ignored.txt\n",
+		".DS_Store":  "finder",
+	})
+	assert.ErrVal(t, os.Symlink("main.go", filepath.Join(src, "link.go"))).Nil().Fatal()
+	testutil.Git(t, src, "add", "link.go")
+	testutil.Git(t, src, "commit", "--quiet", "-m", "add link")
+	testutil.WriteFile(t, filepath.Join(src, "main.go"), "package main // dirty")
+	testutil.WriteFile(t, filepath.Join(src, "untracked.txt"), "untracked")
+	testutil.WriteFile(t, filepath.Join(src, "ignored.txt"), "ignored")
+	testutil.WriteFile(t, filepath.Join(src, ".env"), "TOKEN=secret")
+	return src
+}
 
-	src := t.TempDir()
-	testutil.WriteFile(t, filepath.Join(src, "main.go"), "package main")
-	testutil.WriteFile(t, filepath.Join(src, "pkg", "lib.go"), "package pkg")
-	testutil.WriteFile(t, filepath.Join(src, ".git", "config"), "[core]")
+func TestPrepare_localRepo_clonesCommittedFiles(t *testing.T) {
+	src := dirtySource(t)
+	xdg := t.TempDir()
+	testutil.WriteFile(t, filepath.Join(xdg, "git", "ignore"), ".DS_Store\n")
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	srcStatus := testutil.Git(t, src, "status", "--porcelain", "--ignored")
+	srcRefs := testutil.Git(t, src, "for-each-ref")
 	dst := filepath.Join(t.TempDir(), "workspace")
 
-	base, err := Prepare(Source{
-		Dir: src,
-		Files: map[string][]byte{
-			"TASK.md":   []byte("do it"),
-			"CLAUDE.md": []byte("rules"),
+	base, err := Prepare(Source{Dir: src}, dst, Author{})
+
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Eq(t, base, headOf(t, src))
+	assert.Eq(t, headOf(t, dst), base)
+	assert.NoDiff(t,
+		[]string{".DS_Store", ".gitignore", "link.go", "main.go", "pkg/lib.go"},
+		gitLines(t, "-C", dst, "ls-files"),
+	)
+	assert.Eq(t, testutil.ReadFile(t, filepath.Join(dst, "main.go")), "package main")
+	assert.PathExists(t, filepath.Join(dst, ".DS_Store"))
+	for _, name := range []string{"untracked.txt", "ignored.txt", ".env"} {
+		assert.NoPathExists(t, filepath.Join(dst, name))
+	}
+	info, err := os.Lstat(filepath.Join(dst, "link.go"))
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.True(t, info.Mode()&fs.ModeSymlink != 0)
+	assert.Len(t, gitLines(t, "-C", dst, "status", "--porcelain", "--ignored"), 0)
+	assert.Len(t, gitLines(t, "-C", dst, "remote"), 0)
+	assert.Eq(t, testutil.Git(t, src, "status", "--porcelain", "--ignored"), srcStatus)
+	assert.Eq(t, testutil.Git(t, src, "for-each-ref"), srcRefs)
+	assertNoSharedObjects(t, dst)
+}
+
+func assertNoSharedObjects(t *testing.T, dir string) {
+	t.Helper()
+	err := filepath.WalkDir(filepath.Join(dir, ".git", "objects"), func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if st, ok := info.Sys().(*syscall.Stat_t); ok && st.Nlink != 1 {
+			t.Errorf("object file %s has %d links", path, st.Nlink)
+		}
+		return nil
+	})
+	assert.ErrVal(t, err).Nil().Fatal()
+}
+
+func TestPrepare_localSource_refused(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		source  func(t *testing.T) string
+		wantErr string
+	}{
+		{
+			name:    "plain_folder",
+			source:  func(t *testing.T) string { return t.TempDir() },
+			wantErr: "is not a git repository: dwoe clones its source.\nRun git init and commit there, or start without a source.",
 		},
-	}, dst, Author{Name: "Dev", Email: "dev@test.dev"})
+		{
+			name: "subfolder_of_repo",
+			source: func(t *testing.T) string {
+				repo := testutil.GitRepo(t, map[string]string{"sub/a.txt": "a"})
+				return filepath.Join(repo, "sub")
+			},
+			wantErr: "is not a git repository: dwoe clones its source.",
+		},
+		{
+			name: "no_commit",
+			source: func(t *testing.T) string {
+				dir := t.TempDir()
+				testutil.Git(t, dir, "init", "--quiet")
+				return dir
+			},
+			wantErr: "has no commit yet: commit there first",
+		},
+		{
+			name:    "missing",
+			source:  func(t *testing.T) string { return filepath.Join(t.TempDir(), "nope") },
+			wantErr: "is not a git repository",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			src := tt.source(t)
+
+			_, err := Prepare(Source{Dir: src}, filepath.Join(t.TempDir(), "workspace"), Author{})
+
+			assert.ErrVal(t, err).Contains("the source " + src + " " + tt.wantErr).Fatal()
+		})
+	}
+}
+
+func TestPrepare_noSource_oneEmptyCommit(t *testing.T) {
+	t.Parallel()
+
+	dst := filepath.Join(t.TempDir(), "workspace")
+
+	base, err := Prepare(Source{}, dst, Author{Name: "Dev", Email: "dev@test.dev"})
 
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Eq(t, base, headOf(t, dst))
-	assert.NoDiff(t,
-		[]string{"CLAUDE.md", "TASK.md", "main.go", "pkg/lib.go"},
-		gitLines(t, "-C", dst, "ls-files"),
-	)
-	assert.Len(t, gitLines(t, "-C", dst, "status", "--porcelain"), 0)
-	assert.NoDiff(t, []string{"main"}, gitLines(t, "-C", dst, "rev-parse", "--abbrev-ref", "HEAD"))
+	assert.Len(t, gitLines(t, "-C", dst, "log", "--oneline"), 1)
+	assert.Len(t, gitLines(t, "-C", dst, "ls-files"), 0)
 	assert.NoDiff(t, []string{"Dev <dev@test.dev>"}, gitLines(t, "-C", dst, "log", "--format=%an <%ae>"))
+	entries, err := os.ReadDir(dst)
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Len(t, entries, 1)
 }
 
 func TestPrepare_globalHooks_areNotUsed(t *testing.T) {
 	tests := []struct {
 		name   string
 		config func(hooks string) string
+		source func(t *testing.T) Source
 	}{
-		{"hooks_path", func(hooks string) string {
+		{"hooks_path_no_source", func(hooks string) string {
 			return "[core]\n\thooksPath = " + hooks + "\n"
-		}},
-		{"init_template", func(hooks string) string {
+		}, func(*testing.T) Source { return Source{} }},
+		{"init_template_no_source", func(hooks string) string {
 			return "[init]\n\ttemplateDir = " + filepath.Dir(hooks) + "\n"
-		}},
+		}, func(*testing.T) Source { return Source{} }},
+		{"hooks_path_local", func(hooks string) string {
+			return "[core]\n\thooksPath = " + hooks + "\n"
+		}, func(t *testing.T) Source { return Source{Dir: testutil.GitRepo(t, nil)} }},
+		{"init_template_local", func(hooks string) string {
+			return "[init]\n\ttemplateDir = " + filepath.Dir(hooks) + "\n"
+		}, func(t *testing.T) Source { return Source{Dir: testutil.GitRepo(t, nil)} }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			src := tt.source(t)
 			hooks := filepath.Join(t.TempDir(), "hooks")
-			testutil.WriteFile(t, filepath.Join(hooks, "pre-commit"), "#!/bin/sh\nexit 1\n")
-			assert.ErrVal(t, os.Chmod(filepath.Join(hooks, "pre-commit"), 0o755)).Nil().Fatal()
+			marker := filepath.Join(t.TempDir(), "ran")
+			for _, hook := range []string{"pre-commit", "post-checkout"} {
+				testutil.WriteFile(t, filepath.Join(hooks, hook), "#!/bin/sh\ntouch "+marker+"\nexit 1\n")
+				assert.ErrVal(t, os.Chmod(filepath.Join(hooks, hook), 0o755)).Nil().Fatal()
+			}
 			global := filepath.Join(t.TempDir(), "gitconfig")
 			testutil.WriteFile(t, global, tt.config(hooks))
 			t.Setenv("GIT_CONFIG_GLOBAL", global)
 			dst := filepath.Join(t.TempDir(), "workspace")
 
-			base, err := Prepare(Source{Dir: t.TempDir()}, dst, Author{})
+			base, err := Prepare(src, dst, Author{})
 
 			assert.ErrVal(t, err).Nil().Fatal()
 			assert.Eq(t, base, headOf(t, dst))
+			assert.NoPathExists(t, marker)
 			assert.NoPathExists(t, filepath.Join(dst, ".git", "hooks", "pre-commit"))
-		})
-	}
-}
-
-func TestPrepare_emptySourceAndAuthor_stillHasBase(t *testing.T) {
-	t.Parallel()
-
-	dst := filepath.Join(t.TempDir(), "workspace")
-
-	base, err := Prepare(Source{Dir: t.TempDir()}, dst, Author{})
-
-	assert.ErrVal(t, err).Nil().Fatal()
-	assert.Eq(t, base, headOf(t, dst))
-	assert.Len(t, gitLines(t, "-C", dst, "log", "--oneline"), 1)
-}
-
-func TestBaseline_existingRepo(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name        string
-		files       map[string][]byte
-		wantCommits int
-	}{
-		{"no_files_keeps_head", nil, 1},
-		{"files_are_committed_on_top", map[string][]byte{"TASK.md": []byte("do it")}, 2},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			dir := initTestRepo(t, "Owner", "owner@test.dev")
-
-			base, err := baseline(dir, tt.files, Author{})
-
-			assert.ErrVal(t, err).Nil().Fatal()
-			assert.Eq(t, base, headOf(t, dir))
-			assert.Len(t, gitLines(t, "-C", dir, "log", "--oneline"), tt.wantCommits)
-			assert.Len(t, gitLines(t, "-C", dir, "status", "--porcelain"), 0)
 		})
 	}
 }

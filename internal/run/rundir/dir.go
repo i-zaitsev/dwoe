@@ -20,6 +20,12 @@ func (d Dir) Work() string {
 	return filepath.Join(string(d), "workspace")
 }
 
+// TaskFile returns the path of the task file name: a prompt or spec file that
+// is given to the agent outside the workspace.
+func (d Dir) TaskFile(name string) string {
+	return filepath.Join(string(d), "task", name)
+}
+
 // Logs returns the directory where the sandbox writes its log and exit code.
 func (d Dir) Logs() string {
 	return filepath.Join(string(d), "logs", "agent")

@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/i-zaitsev/dwoe/internal/cli"
+	"github.com/i-zaitsev/dwoe/internal/workspace"
 	"github.com/i-zaitsev/pkg/cmd"
 )
 
@@ -75,6 +76,15 @@ func (c *cmdRefine) Run(e *cli.Env) error {
 		return cmd.ScopedError(c, err)
 	}
 
+	parent, err := runner.Get(child.ParentID)
+	if err != nil {
+		return cmd.ScopedError(c, err)
+	}
+	head, commits, err := workspace.Progress(child.Dir().Work(), child.BaseRev)
+	if err != nil {
+		return cmd.ScopedError(c, err)
+	}
+
 	if err := runner.Start(ctx, child.ID); err != nil {
 		return cmd.ScopedError(c, err)
 	}
@@ -82,6 +92,7 @@ func (c *cmdRefine) Run(e *cli.Env) error {
 	e.Print("Refining workspace: %s\n", child.Name)
 	e.Print("- ID: %s\n", child.ID)
 	e.Print("- Parent: %s\n", c.parentNameOrID)
+	e.Print("- Continues from: %s of %s (%s since its start)\n", shortRev(head), parent.Name, commitCount(commits))
 	e.Print("- Status: running\n")
 	e.Print("- Path: %s\n", child.BasePath)
 
@@ -94,4 +105,15 @@ func (c *cmdRefine) Run(e *cli.Env) error {
 		return cmd.ScopedError(c, err)
 	}
 	return nil
+}
+
+// commitCount returns n as a number of commits, or "no commits" for zero.
+func commitCount(n int) string {
+	switch n {
+	case 0:
+		return "no commits"
+	case 1:
+		return "1 commit"
+	}
+	return fmt.Sprintf("%d commits", n)
 }

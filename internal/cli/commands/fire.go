@@ -15,6 +15,7 @@ import (
 
 	"github.com/i-zaitsev/dwoe/internal/batch"
 	"github.com/i-zaitsev/dwoe/internal/cli"
+	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/task/provider"
 	"github.com/i-zaitsev/pkg/cmd"
@@ -134,6 +135,7 @@ func (c *cmdFire) Run(e *cli.Env) error {
 
 	e.Print("Started workspace: %s\n", ws.Name)
 	e.Print("- ID: %s\n", ws.ID)
+	printStartsFrom(e, ws)
 
 	if c.batchID != "" {
 		source := c.repo
@@ -223,4 +225,19 @@ func writeTmpFile(content string) (string, error) {
 		return "", fmt.Errorf("write temp: %w", errW)
 	}
 	return tmp.Name(), nil
+}
+
+// printStartsFrom prints the commit that the workspace of a new run starts
+// from, and its source.
+func printStartsFrom(e *cli.Env, ws *run.Run) {
+	source := ws.Task.Source.LocalPath
+	if source == "" {
+		source = ws.Task.Source.Repo
+	}
+	e.Print("- Starts from: %s of %s\n", shortRev(ws.BaseRev), source)
+}
+
+// shortRev returns the first seven characters of the revision rev.
+func shortRev(rev string) string {
+	return rev[:min(7, len(rev))]
 }

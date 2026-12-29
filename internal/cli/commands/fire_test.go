@@ -11,6 +11,7 @@ import (
 
 	"github.com/i-zaitsev/dwoe/internal/batch"
 	"github.com/i-zaitsev/dwoe/internal/cli"
+	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/testutil"
 	"github.com/i-zaitsev/pkg/assert"
 	"github.com/i-zaitsev/pkg/cmd"
@@ -73,7 +74,7 @@ func TestFireCmd_Run(t *testing.T) {
 	t.Run("detach", func(t *testing.T) {
 		t.Parallel()
 		setup := newCmdTestSetup(t)
-		srcDir := t.TempDir()
+		srcDir := testutil.GitRepo(t, nil)
 		workFile := filepath.Join(t.TempDir(), "task.md")
 		testutil.WriteFile(t, workFile, "do the thing")
 
@@ -85,7 +86,7 @@ func TestFireCmd_Run(t *testing.T) {
 	t.Run("with_do", func(t *testing.T) {
 		t.Parallel()
 		setup := newCmdTestSetup(t)
-		srcDir := t.TempDir()
+		srcDir := testutil.GitRepo(t, nil)
 
 		cmd := &cmdFire{repo: srcDir, do: "just do it"}
 		assert.ErrVal(t, cmd.Run(setup.env)).Nil().Fatal()
@@ -95,7 +96,7 @@ func TestFireCmd_Run(t *testing.T) {
 	t.Run("with_batch", func(t *testing.T) {
 		t.Parallel()
 		setup := newCmdTestSetup(t)
-		srcDir := t.TempDir()
+		srcDir := testutil.GitRepo(t, nil)
 		workFile := filepath.Join(t.TempDir(), "task.md")
 		testutil.WriteFile(t, workFile, "do the thing")
 
@@ -108,7 +109,7 @@ func TestFireCmd_Run(t *testing.T) {
 		t.Parallel()
 		setup := newCmdTestSetup(t)
 
-		cmd := &cmdFire{repo: t.TempDir(), do: "just do it", batchID: "test-batch"}
+		cmd := &cmdFire{repo: testutil.GitRepo(t, nil), do: "just do it", batchID: "test-batch"}
 		assert.ErrVal(t, cmd.Run(setup.env)).Nil().Fatal()
 
 		records, err := setup.store.List()
@@ -176,15 +177,55 @@ func TestFireCmd_IsRepoURL(t *testing.T) {
 
 func TestFireCmd_Run_relativeRepo_batchRecordsAbsoluteSource(t *testing.T) {
 	setup := newCmdTestSetup(t)
-	parent := t.TempDir()
-	testutil.MkdirAll(t, filepath.Join(parent, "repo"))
-	t.Chdir(parent)
+	repo := testutil.GitRepo(t, nil)
+	t.Chdir(filepath.Dir(repo))
 
-	cmd := &cmdFire{repo: "./repo", do: "just do it", batchID: "test-batch"}
+	cmd := &cmdFire{repo: "./" + filepath.Base(repo), do: "just do it", batchID: "test-batch"}
 	assert.ErrVal(t, cmd.Run(setup.env)).Nil().Fatal()
 
 	rec, err := batch.LoadRecord(setup.dataDir, "test-batch")
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.True(t, filepath.IsAbs(rec.SourceDir))
-	assert.Eq(t, filepath.Base(rec.SourceDir), "repo")
+	assert.Eq(t, rec.SourceDir, repo)
+}
+
+func TestStartsFrom_namesTheHeadOfTheSource(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		command func(t *testing.T, src string) cli.Command
+	}{
+		{"fire", func(_ *testing.T, src string) cli.Command {
+			return &cmdFire{repo: src, do: "just do it"}
+		}},
+		{"run", func(t *testing.T, src string) cli.Command {
+			return &cmdRun{taskPath: writeSourceTask(t, src), detach: true}
+		}},
+		{"create", func(t *testing.T, src string) cli.Command {
+			return &cmdCreate{taskPath: writeSourceTask(t, src)}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			setup := newCmdTestSetup(t)
+			src := testutil.GitRepo(t, map[string]string{"main.go": "package main"})
+			testutil.WriteFile(t, filepath.Join(src, "main.go"), "package main // dirty")
+			head := mustGit(t, src, "rev-parse", "--short=7", "HEAD")
+
+			err := tt.command(t, src).Run(setup.env)
+
+			assert.ErrVal(t, err).Nil().Fatal()
+			assert.Contains(t, setup.stdout.String(), "- Starts from: "+head+" of "+src+"\n")
+		})
+	}
+}
+
+func writeSourceTask(t *testing.T, src string) string {
+	t.Helper()
+	return testutil.WriteTaskFile(t, filepath.Join(t.TempDir(), "task.yaml"), &task.Config{
+		Name:   "job",
+		Source: task.Source{LocalPath: src},
+	})
 }

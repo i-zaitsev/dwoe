@@ -26,44 +26,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func TestGit_CopyLocalDir(t *testing.T) {
-	t.Parallel()
-	srcDir := t.TempDir()
-	dstDir := t.TempDir()
-	err := CopyLocalDir(srcDir, dstDir)
-	assert.ErrVal(t, err).Nil().Fatal()
-}
-
-func TestCopyTree_PreservesGit(t *testing.T) {
-	t.Parallel()
-	srcDir := t.TempDir()
-	dstDir := filepath.Join(t.TempDir(), "dest")
-
-	testutil.WriteFile(t, filepath.Join(srcDir, ".git", "HEAD"), "ref: refs/heads/main\n")
-
-	assert.ErrVal(t, CopyTree(srcDir, dstDir)).Nil().Fatal()
-	assert.PathExists(t, filepath.Join(dstDir, ".git", "HEAD"))
-}
-
-func TestGit_CloneCopyErrors(t *testing.T) {
-	t.Parallel()
-	tests := map[string]func(dir string) error{
-		"clone/invalid_url": func(dir string) error {
-			return CloneRepo("not-a-url", dir, "main")
-		},
-		"copy/bad_src": func(dir string) error {
-			return CopyLocalDir("/no/such/dir", dir)
-		},
-	}
-	for name, testFn := range tests {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			tmpDir := t.TempDir()
-			assert.ErrVal(t, testFn(tmpDir)).NotNil().Fatal()
-		})
-	}
-}
-
 func TestExportPatches(t *testing.T) {
 	t.Parallel()
 
@@ -231,62 +193,6 @@ func TestValidateGitURL(t *testing.T) {
 	}
 }
 
-func TestWalkDir(t *testing.T) {
-	t.Parallel()
-
-	t.Run("empty_dir", func(t *testing.T) {
-		t.Parallel()
-		dir := t.TempDir()
-		files, err := walkDir(dir, ".git")
-		assert.ErrVal(t, err).Nil().Fatal()
-		assert.Zero(t, len(files))
-	})
-
-	t.Run("nested_files", func(t *testing.T) {
-		t.Parallel()
-		dir := t.TempDir()
-		testutil.WriteFile(t, filepath.Join(dir, "a.txt"), "a")
-		testutil.WriteFile(t, filepath.Join(dir, "sub", "b.txt"), "b")
-
-		files, err := walkDir(dir)
-		assert.ErrVal(t, err).Nil().Fatal()
-		assert.Eq(t, len(files), 2)
-		want := map[string]bool{"a.txt": true, filepath.Join("sub", "b.txt"): true}
-		for _, f := range files {
-			if !want[f] {
-				t.Errorf("unexpected file: %s", f)
-			}
-		}
-	})
-
-	t.Run("excludes_git", func(t *testing.T) {
-		t.Parallel()
-		dir := t.TempDir()
-		testutil.WriteFile(t, filepath.Join(dir, "file.txt"), "ok")
-		testutil.WriteFile(t, filepath.Join(dir, ".git", "config"), "hidden")
-		testutil.WriteFile(t, filepath.Join(dir, ".git", "objects", "x"), "obj")
-
-		files, err := walkDir(dir, ".git")
-		assert.ErrVal(t, err).Nil().Fatal()
-		assert.Eq(t, len(files), 1)
-		assert.Eq(t, files[0], "file.txt")
-	})
-
-	t.Run("nonexistent_dir", func(t *testing.T) {
-		t.Parallel()
-		_, err := walkDir("/no/such/dir")
-		assert.ErrVal(t, err).NotNil().Fatal()
-	})
-
-	t.Run("file_not_dir", func(t *testing.T) {
-		t.Parallel()
-		f := filepath.Join(t.TempDir(), "file.txt")
-		testutil.WriteFile(t, f, "x")
-		_, err := walkDir(f)
-		assert.ErrVal(t, err).NotNil().Fatal()
-	})
-}
-
 func mustGit(t *testing.T, args ...string) {
 	t.Helper()
 	out, err := exec.Command("git", args...).CombinedOutput()
@@ -423,7 +329,7 @@ func TestGitOutput_ignoresWhatGitPrintsToStderr(t *testing.T) {
 	t.Setenv("GIT_TRACE", "1")
 	dst := filepath.Join(t.TempDir(), "workspace")
 
-	base, err := Prepare(Source{Dir: t.TempDir()}, dst, Author{})
+	base, err := Prepare(Source{}, dst, Author{})
 
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Eq(t, len(base), 40)

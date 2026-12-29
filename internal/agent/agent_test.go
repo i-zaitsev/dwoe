@@ -48,7 +48,7 @@ func TestNewLaunch_anthropic(t *testing.T) {
 		Permissions: []string{"Read(*)"},
 	})
 
-	launch, err := NewLaunch(cfg, "", noEnv)
+	launch, err := NewLaunch(cfg, Input{}, noEnv)
 
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.NoDiff(t, []string{
@@ -78,7 +78,7 @@ func TestNewLaunch_openai(t *testing.T) {
 		TaskPrompt: "do the thing",
 	})
 
-	launch, err := NewLaunch(cfg, "", noEnv)
+	launch, err := NewLaunch(cfg, Input{}, noEnv)
 
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.NoDiff(t, []string{
@@ -102,7 +102,7 @@ func TestNewLaunch_noop(t *testing.T) {
 		EnvVars:    map[string]string{"NOOP_SLEEP": "5"},
 	})
 
-	launch, err := NewLaunch(cfg, "", fromMap(map[string]string{"ANTHROPIC_API_KEY": "secret"}))
+	launch, err := NewLaunch(cfg, Input{}, fromMap(map[string]string{"ANTHROPIC_API_KEY": "secret"}))
 
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Len(t, launch.Command, 5)
@@ -119,7 +119,7 @@ func TestNewLaunch_defaultProvider_isAnthropic(t *testing.T) {
 
 	cfg := agentConfig(task.Agent{Provider: provider.Provider{Model: "test-model"}})
 
-	launch, err := NewLaunch(cfg, "", noEnv)
+	launch, err := NewLaunch(cfg, Input{}, noEnv)
 
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Eq(t, launch.Command[0], "claude")
@@ -129,7 +129,7 @@ func TestNewLaunch_defaultProvider_isAnthropic(t *testing.T) {
 func TestNewLaunch_unknownProvider_fails(t *testing.T) {
 	t.Parallel()
 
-	_, err := NewLaunch(&task.Agent{}, "", noEnv)
+	_, err := NewLaunch(&task.Agent{}, Input{}, noEnv)
 
 	assert.ErrVal(t, err).Contains("provider").Fatal()
 }
@@ -145,7 +145,7 @@ func TestNewLaunch_prompt(t *testing.T) {
 		wantArg    string
 		wantEnv    string
 	}{
-		{"prompt_file", "", promptFile, "Follow the instructions in TASK.md", "Follow the instructions in TASK.md"},
+		{"prompt_file", "", promptFile, "Follow the instructions in /task/TASK.md", "Follow the instructions in /task/TASK.md"},
 		{"prompt_file_and_task_prompt", "do the thing", promptFile, "do the thing", "do the thing"},
 		{"task_prompt", "do the thing", "", "do the thing", "do the thing"},
 		{"no_prompt", "", "", defaultPrompt, ""},
@@ -155,7 +155,7 @@ func TestNewLaunch_prompt(t *testing.T) {
 			t.Parallel()
 			cfg := agentConfig(task.Agent{TaskPrompt: tt.taskPrompt})
 
-			launch, err := NewLaunch(cfg, tt.promptFile, noEnv)
+			launch, err := NewLaunch(cfg, Input{PromptFile: tt.promptFile}, noEnv)
 
 			assert.ErrVal(t, err).Nil().Fatal()
 			assert.Eq(t, launch.Command[2], tt.wantArg)
@@ -208,7 +208,7 @@ func TestNewLaunch_auth(t *testing.T) {
 			t.Parallel()
 			cfg := agentConfig(task.Agent{Provider: provider.Provider{Name: tt.provider}})
 
-			launch, err := NewLaunch(cfg, "", fromMap(tt.host))
+			launch, err := NewLaunch(cfg, Input{}, fromMap(tt.host))
 
 			assert.ErrVal(t, err).Nil().Fatal()
 			for key, want := range tt.want {
@@ -232,11 +232,51 @@ func TestNewLaunch_envVars_expandFromHost(t *testing.T) {
 		},
 	})
 
-	launch, err := NewLaunch(cfg, "", fromMap(map[string]string{"HOST_TOKEN": "secret"}))
+	launch, err := NewLaunch(cfg, Input{}, fromMap(map[string]string{"HOST_TOKEN": "secret"}))
 
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Eq(t, launch.Env["TOKEN"], "secret")
 	assert.Eq(t, launch.Env["PLAIN"], "value")
 	assert.HasKey(t, launch.Env, "MISSING")
 	assert.Eq(t, launch.Env["MISSING"], "")
+}
+
+func TestNewLaunch_taskFiles_areOutsideTheWorkspace(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		provider provider.ModelProviderName
+	}{
+		{"anthropic", provider.ModelProviderAnthropic},
+		{"openai", provider.ModelProviderOpenAI},
+		{"noop", provider.ModelProviderNoop},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := agentConfig(task.Agent{Provider: provider.Provider{Name: tt.provider, Model: "m"}})
+			in := Input{
+				Guidelines: []byte("rules"),
+				PromptFile: "prompt.md",
+				Files: []File{
+					{Path: "prompt.md", Content: []byte("do it")},
+					{Path: "spec.md", Content: []byte("the spec")},
+				},
+			}
+
+			launch, err := NewLaunch(cfg, in, noEnv)
+
+			assert.ErrVal(t, err).Nil().Fatal()
+			files := make(map[string]string)
+			for _, f := range launch.Files {
+				files[f.Path] = string(f.Content)
+			}
+			assert.Eq(t, files["/home/agent/.claude/CLAUDE.md"], "rules")
+			assert.Eq(t, files["/home/agent/.codex/AGENTS.md"], "rules")
+			assert.Eq(t, files["/task/prompt.md"], "do it")
+			assert.Eq(t, files["/task/spec.md"], "the spec")
+			assert.Contains(t, launch.Env["TASK_PROMPT"], "Follow the instructions in /task/prompt.md")
+		})
+	}
 }

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -28,8 +29,9 @@ var errBoom = errors.New("boom")
 func TestRunner_Create(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	src := t.TempDir()
-	testutil.WriteFile(t, filepath.Join(src, "main.go"), "package main")
+	src := testutil.GitRepo(t, map[string]string{"main.go": "package main"})
+	testutil.WriteFile(t, filepath.Join(src, "main.go"), "package main // dirty")
+	testutil.WriteFile(t, filepath.Join(src, "untracked.txt"), "untracked")
 
 	r, err := f.runner.Create(testTask(&task.Config{
 		Name:   "test-task",
@@ -45,10 +47,47 @@ func TestRunner_Create(t *testing.T) {
 	for _, dir := range []string{"workspace", "logs/agent", "logs/proxy", ".docker", "config.yaml"} {
 		assert.PathExists(t, filepath.Join(r.BasePath, dir))
 	}
+	assert.Eq(t, r.BaseRev, mustGit(t, "-C", src, "rev-parse", "HEAD"))
 	assert.Eq(t, r.BaseRev, mustGit(t, "-C", r.Dir().Work(), "rev-parse", "HEAD"))
 	assert.Eq(t, f.stored(t, r.ID).BaseRev, r.BaseRev)
-	assert.Eq(t, mustGit(t, "-C", r.Dir().Work(), "ls-files"), "CLAUDE.md\nmain.go")
-	assert.Eq(t, mustGit(t, "-C", r.Dir().Work(), "status", "--porcelain"), "")
+	assert.Eq(t, mustGit(t, "-C", r.Dir().Work(), "ls-files"), "main.go")
+	assert.Eq(t, testutil.ReadFile(t, filepath.Join(r.Dir().Work(), "main.go")), "package main")
+	assert.Eq(t, mustGit(t, "-C", r.Dir().Work(), "status", "--porcelain", "--ignored"), "")
+	assert.Eq(t, mustGit(t, "-C", r.Dir().Work(), "log", "--oneline"), mustGit(t, "-C", src, "log", "--oneline"))
+}
+
+func TestRunner_Create_sourceRefused_leavesNothing(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		source  func(t *testing.T) string
+		wantErr string
+	}{
+		{"plain_folder", func(t *testing.T) string { return t.TempDir() }, "is not a git repository"},
+		{"subfolder", func(t *testing.T) string {
+			return filepath.Join(testutil.GitRepo(t, map[string]string{"sub/a.txt": "a"}), "sub")
+		}, "is not a git repository"},
+		{"no_commit", func(t *testing.T) string {
+			dir := t.TempDir()
+			mustGit(t, "-C", dir, "init", "--quiet")
+			return dir
+		}, "has no commit yet"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+
+			_, err := f.runner.Create(testTask(&task.Config{Name: "job", Source: task.Source{LocalPath: tt.source(t)}}))
+
+			assert.ErrVal(t, err).Contains(tt.wantErr).Fatal()
+			assert.Eq(t, testutil.DirCount(f.dataDir, "workspaces", "*"), 0)
+			list, err := f.store.List()
+			assert.ErrVal(t, err).Nil().Fatal()
+			assert.Len(t, list, 0)
+		})
+	}
 }
 
 func TestRunner_injectedSources_setTimeIDAndName(t *testing.T) {
@@ -63,7 +102,7 @@ func TestRunner_injectedSources_setTimeIDAndName(t *testing.T) {
 		run.WithNames(func() string { return "fixed-name" }),
 	)
 
-	r, err := runner.Create(testTask(&task.Config{Source: task.Source{LocalPath: t.TempDir()}}))
+	r, err := runner.Create(testTask(&task.Config{Source: task.Source{LocalPath: testutil.GitRepo(t, nil)}}))
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.ErrVal(t, runner.Start(context.Background(), r.ID)).Nil().Fatal()
 	_, err = runner.Wait(context.Background(), r.ID)
@@ -80,7 +119,7 @@ func TestRunner_injectedSources_setTimeIDAndName(t *testing.T) {
 func TestRunner_Create_duplicateName_getsSuffix(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	src := t.TempDir()
+	src := testutil.GitRepo(t, nil)
 	cfg := func() *task.Config {
 		return testTask(&task.Config{Name: "dup-test", Source: task.Source{LocalPath: src}})
 	}
@@ -94,7 +133,7 @@ func TestRunner_Create_duplicateName_getsSuffix(t *testing.T) {
 	assert.Eq(t, second.Name, "dup-test-1")
 }
 
-func TestRunner_Create_copiesTaskFiles(t *testing.T) {
+func TestRunner_Create_storesTaskFilesOutsideWorkspace(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -124,7 +163,7 @@ func TestRunner_Create_copiesTaskFiles(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t)
-			srcDir := t.TempDir()
+			srcDir := testutil.GitRepo(t, map[string]string{"CLAUDE.md": "project rules"})
 			fileDir := t.TempDir()
 			if tt.inRepo {
 				fileDir = srcDir
@@ -137,14 +176,41 @@ func TestRunner_Create_copiesTaskFiles(t *testing.T) {
 			r, err := f.runner.Create(testTask(&task.Config{Name: "files", Source: source}))
 
 			assert.ErrVal(t, err).Nil().Fatal()
-			assert.Eq(t, testutil.ReadFile(t, filepath.Join(r.Dir().Work(), "task.md")), "Do the thing")
+			assert.Eq(t, testutil.ReadFile(t, r.Dir().TaskFile("task.md")), "Do the thing")
 			assert.Eq(t, tt.stored(r.Task.Source), "task.md")
-			assert.Contains(t, mustGit(t, "-C", r.Dir().Work(), "ls-files"), "task.md")
+			assert.NoPathExists(t, filepath.Join(r.Dir().Work(), "task.md"))
+			assert.Eq(t, testutil.ReadFile(t, filepath.Join(r.Dir().Work(), "CLAUDE.md")), "project rules")
+			assert.Eq(t, mustGit(t, "-C", r.Dir().Work(), "ls-files"), "CLAUDE.md")
+			assert.Eq(t, mustGit(t, "-C", r.Dir().Work(), "status", "--porcelain", "--ignored"), "")
 			cfg := testutil.ReadFile(t, filepath.Join(r.BasePath, "config.yaml"))
 			assert.Contains(t, cfg, "_file: task.md")
 			assert.False(t, strings.Contains(cfg, filePath))
 		})
 	}
+}
+
+func TestRunner_Create_sandboxGetsTaskFiles(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	prompt := filepath.Join(t.TempDir(), "prompt.md")
+	testutil.WriteFile(t, prompt, "Do the thing")
+
+	r, err := f.runner.Create(testTask(&task.Config{
+		Name:   "files",
+		Source: task.Source{LocalPath: testutil.GitRepo(t, nil), PromptFile: prompt},
+	}))
+	assert.ErrVal(t, err).Nil().Fatal()
+
+	spec, err := r.SandboxSpec(func(string) string { return "" })
+
+	assert.ErrVal(t, err).Nil().Fatal()
+	files := make(map[string]string)
+	for _, file := range spec.Files {
+		files[file.Path] = string(file.Content)
+	}
+	assert.Eq(t, files["/task/prompt.md"], "Do the thing")
+	assert.Contains(t, files["/home/agent/.claude/CLAUDE.md"], "Commit")
+	assert.Eq(t, spec.Env["TASK_PROMPT"], "Follow the instructions in /task/prompt.md")
 }
 
 func TestRunner_Create_invalidTask_leavesNothing(t *testing.T) {
@@ -166,7 +232,7 @@ func TestRunner_Create_missingPromptFile_leavesNothing(t *testing.T) {
 
 	_, err := f.runner.Create(testTask(&task.Config{
 		Name:   "bad-prompt",
-		Source: task.Source{LocalPath: t.TempDir(), PromptFile: "/no/such/file.md"},
+		Source: task.Source{LocalPath: testutil.GitRepo(t, nil), PromptFile: "/no/such/file.md"},
 	}))
 
 	assert.ErrVal(t, err).NotNil().Fatal()
@@ -198,7 +264,7 @@ func TestRunner_Start_sandboxFails_staysPending(t *testing.T) {
 	f.rt.startErr = errBoom
 	r, err := f.runner.Create(testTask(&task.Config{
 		Name:   "job",
-		Source: task.Source{LocalPath: t.TempDir()},
+		Source: task.Source{LocalPath: testutil.GitRepo(t, nil)},
 	}))
 	assert.ErrVal(t, err).Nil().Fatal()
 
@@ -692,7 +758,7 @@ func TestRunner_FindOrCreate_createsNew(t *testing.T) {
 			r, err := f.runner.FindOrCreate(context.Background(), testTask(&task.Config{
 				Name:           "my-task",
 				ContinuePolicy: tt.policy,
-				Source:         task.Source{LocalPath: t.TempDir()},
+				Source:         task.Source{LocalPath: testutil.GitRepo(t, nil)},
 			}))
 
 			assert.ErrVal(t, err).Nil().Fatal()
@@ -876,25 +942,94 @@ func TestRunner_Refine_returnsChild(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t)
-			parent := f.seed(t, "parent-id", run.StatusCompleted, named("parent"))
-			parent.BaseRev = "abc123"
-			assert.ErrVal(t, f.store.Save(parent)).Nil().Fatal()
-			testutil.WriteFile(t, filepath.Join(parent.Dir().Work(), "prompt.txt"), "task to refine")
-			testutil.WriteFile(t, filepath.Join(parent.Dir().Work(), ".git", "HEAD"), "ref: refs/heads/main\n")
+			parent := closedParent(t, f, "parent")
+			commit(t, parent.Dir().Work(), "feature.go", "package main", "Add feature")
+			testutil.WriteFile(t, filepath.Join(parent.Dir().Work(), "left.txt"), "not committed")
 
-			child, err := f.runner.Refine(context.Background(), "parent-id", "refine prompt", tt.explicit)
+			child, err := f.runner.Refine(context.Background(), parent.Name, "refine prompt", tt.explicit)
 
 			assert.ErrVal(t, err).Nil().Fatal()
-			assert.NotEq(t, child.ID, "parent-id")
+			assert.NotEq(t, child.ID, parent.ID)
 			assert.Eq(t, child.Name, tt.wantName)
-			assert.Eq(t, child.ParentID, "parent-id")
+			assert.Eq(t, child.ParentID, parent.ID)
 			assert.Eq(t, child.Status, run.StatusPending)
-			assert.Eq(t, child.BaseRev, "abc123")
+			assert.Eq(t, child.BaseRev, parent.BaseRev)
 			assert.Eq(t, child.Task.Agent.TaskPrompt, "refine prompt")
 			assert.Eq(t, child.Task.Source.PromptFile, "")
-			assert.Eq(t, testutil.ReadFile(t, filepath.Join(child.Dir().Work(), "prompt.txt")), "task to refine")
-			assert.PathExists(t, filepath.Join(child.Dir().Work(), ".git", "HEAD"))
-			assert.Eq(t, f.stored(t, child.ID).ParentID, "parent-id")
+			work := child.Dir().Work()
+			assert.Eq(t, mustGit(t, "-C", work, "rev-parse", "HEAD"), mustGit(t, "-C", parent.Dir().Work(), "rev-parse", "HEAD"))
+			assert.Eq(t, mustGit(t, "-C", work, "log", "--format=%s", "-1"), "Add feature")
+			assert.NoPathExists(t, filepath.Join(work, "left.txt"))
+			assert.Eq(t, mustGit(t, "-C", work, "remote"), "")
+			assert.Eq(t, f.stored(t, child.ID).ParentID, parent.ID)
+		})
+	}
+}
+
+func TestRunner_Refine_carriesSpecFile(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	spec := filepath.Join(t.TempDir(), "spec.md")
+	testutil.WriteFile(t, spec, "the spec")
+	parent, err := f.runner.Create(testTask(&task.Config{
+		Name:   "job",
+		Source: task.Source{LocalPath: testutil.GitRepo(t, nil), SpecFile: spec},
+	}))
+	assert.ErrVal(t, err).Nil().Fatal()
+	closeRun(t, f, parent.ID)
+
+	child, err := f.runner.Refine(context.Background(), parent.ID, "more", "")
+
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Eq(t, child.Task.Source.SpecFile, "spec.md")
+	assert.Eq(t, testutil.ReadFile(t, child.Dir().TaskFile("spec.md")), "the spec")
+}
+
+func TestRunner_Refine_unusualParents(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		prepare func(t *testing.T, work string) string
+	}{
+		{"planted_settings", func(t *testing.T, work string) string {
+			marker := filepath.Join(t.TempDir(), "ran")
+			script := filepath.Join(t.TempDir(), "planted.sh")
+			testutil.WriteFile(t, script, "#!/bin/sh\ntouch "+marker+"\n")
+			assert.ErrVal(t, os.Chmod(script, 0o755)).Nil().Fatal()
+			hook := filepath.Join(work, ".git", "hooks", "post-checkout")
+			testutil.WriteFile(t, hook, "#!/bin/sh\ntouch "+marker+"\n")
+			assert.ErrVal(t, os.Chmod(hook, 0o755)).Nil().Fatal()
+			mustGit(t, "-C", work, "config", "core.fsmonitor", script)
+			mustGit(t, "-C", work, "config", "core.hooksPath", filepath.Dir(hook))
+			mustGit(t, "-C", work, "config", "gpg.program", script)
+			return marker
+		}},
+		{"packed_refs", func(t *testing.T, work string) string {
+			commit(t, work, "feature.go", "package main", "Add feature")
+			mustGit(t, "-C", work, "pack-refs", "--all")
+			return filepath.Join(t.TempDir(), "never")
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			parent := closedParent(t, f, "job")
+			marker := tt.prepare(t, parent.Dir().Work())
+
+			child, err := f.runner.Refine(context.Background(), parent.ID, "more", "")
+
+			assert.ErrVal(t, err).Nil().Fatal()
+			work := child.Dir().Work()
+			assert.Eq(t, mustGit(t, "-C", work, "rev-parse", "HEAD"), mustGit(t, "-C", parent.Dir().Work(), "rev-parse", "HEAD"))
+			for _, key := range []string{"core.fsmonitor", "core.hooksPath", "gpg.program"} {
+				out, errGet := exec.Command("git", "-C", work, "config", "--local", "--get", key).CombinedOutput()
+				assert.ErrVal(t, errGet).NotNil()
+				assert.Eq(t, string(out), "")
+			}
+			assert.NoPathExists(t, filepath.Join(work, ".git", "hooks", "post-checkout"))
+			assert.NoPathExists(t, marker)
 		})
 	}
 }
@@ -917,7 +1052,7 @@ func TestRunner_Create_invalidName_leavesNothing(t *testing.T) {
 
 			_, err := f.runner.Create(testTask(&task.Config{
 				Name:   tt.reqName,
-				Source: task.Source{LocalPath: t.TempDir()},
+				Source: task.Source{LocalPath: testutil.GitRepo(t, nil)},
 			}))
 
 			assert.ErrVal(t, err).Contains("invalid workspace name '" + tt.reqName + "'").Fatal()
@@ -943,7 +1078,7 @@ func TestRunner_Create_takenLongName_isCutToFitSuffix(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t)
-			src := t.TempDir()
+			src := testutil.GitRepo(t, nil)
 			name := strings.Repeat("a", tt.size)
 			cfg := func() *task.Config {
 				return testTask(&task.Config{Name: name, Source: task.Source{LocalPath: src}})
@@ -964,14 +1099,19 @@ func TestRunner_Create_takenLongName_isCutToFitSuffix(t *testing.T) {
 
 func closedParent(t *testing.T, f *fixture, name string) *run.Run {
 	t.Helper()
-	r, err := f.runner.Create(testTask(&task.Config{Name: name, Source: task.Source{LocalPath: t.TempDir()}}))
+	r, err := f.runner.Create(testTask(&task.Config{Name: name, Source: task.Source{LocalPath: testutil.GitRepo(t, nil)}}))
 	assert.ErrVal(t, err).Nil().Fatal()
-	err = f.store.Update(r.ID, func(rec *run.Record) error {
+	closeRun(t, f, r.ID)
+	return r
+}
+
+func closeRun(t *testing.T, f *fixture, id string) {
+	t.Helper()
+	err := f.store.Update(id, func(rec *run.Record) error {
 		rec.Status = run.StatusCompleted
 		return nil
 	})
 	assert.ErrVal(t, err).Nil().Fatal()
-	return r
 }
 
 func TestRunner_Refine_childGetsOwnName(t *testing.T) {

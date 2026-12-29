@@ -125,7 +125,7 @@ func TestRunCmd_Run_Interrupted(t *testing.T) {
 func TestRunCmd_Run_SourceDirOverride(t *testing.T) {
 	t.Parallel()
 	ts := newCmdTestSetup(t)
-	ts.env.SetSourceDir(t.TempDir())
+	ts.env.SetSourceDir(testutil.GitRepo(t, nil))
 
 	dir := t.TempDir()
 	taskFile := testutil.WriteTaskFile(t, filepath.Join(dir, "task.yaml"), &task.Config{
@@ -145,7 +145,7 @@ func TestRunCmd_Run_PromptFileOutsideTaskDir(t *testing.T) {
 	ts := newCmdTestSetup(t)
 
 	dir := t.TempDir()
-	srcDir := t.TempDir()
+	srcDir := testutil.GitRepo(t, nil)
 	testutil.WriteFile(t, filepath.Join(dir, "outside.md"), "external prompt body")
 	taskFile := testutil.WriteTaskFile(t, filepath.Join(dir, "tasks", "foo.yaml"), &task.Config{
 		Name: "outside-prompt",
@@ -159,7 +159,8 @@ func TestRunCmd_Run_PromptFileOutsideTaskDir(t *testing.T) {
 	assert.ErrVal(t, cmd.Run(ts.env)).Nil().Fatal()
 
 	ws := ts.stored(t, cmd.createdID)
-	assert.PathExists(t, filepath.Join(ws.BasePath, "workspace", "outside.md"))
+	assert.Eq(t, testutil.ReadFile(t, ws.Dir().TaskFile("outside.md")), "external prompt body")
+	assert.NoPathExists(t, filepath.Join(ws.BasePath, "workspace", "outside.md"))
 
 	cfg := testutil.ReadFile(t, filepath.Join(ws.BasePath, "config.yaml"))
 	assert.Contains(t, cfg, "prompt_file: outside.md")

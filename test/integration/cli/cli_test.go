@@ -19,6 +19,7 @@ import (
 
 	"github.com/i-zaitsev/dwoe/internal/docker"
 	"github.com/i-zaitsev/dwoe/internal/log"
+	"github.com/i-zaitsev/dwoe/internal/testutil"
 	"github.com/i-zaitsev/pkg/assert"
 )
 
@@ -73,7 +74,7 @@ func TestCLI_RunAttached(t *testing.T) {
 	dataDir := t.TempDir()
 	t.Cleanup(func() { destroyAll(t, dataDir) })
 
-	taskFile := writeTaskYAML(t, t.TempDir(), "run-attached", basicImage, t.TempDir())
+	taskFile := writeTaskYAML(t, t.TempDir(), "run-attached", basicImage, testutil.GitRepo(t, nil))
 	out := runCLI(t, cliArgs(dataDir, "run", taskFile)...)
 
 	assert.ContainsAll(t, out, "Workspace started:", "test ok", "completed", "exit code 0")
@@ -86,7 +87,7 @@ func TestCLI_CreateStartStopDestroy(t *testing.T) {
 	dataDir := t.TempDir()
 	t.Cleanup(func() { destroyAll(t, dataDir) })
 
-	taskFile := writeTaskYAML(t, t.TempDir(), "lifecycle", basicImage, t.TempDir())
+	taskFile := writeTaskYAML(t, t.TempDir(), "lifecycle", basicImage, testutil.GitRepo(t, nil))
 
 	out := runCLI(t, cliArgs(dataDir, "create", taskFile)...)
 	assert.ContainsAll(t, out, "Workspace created:", "Status: pending")
@@ -131,7 +132,7 @@ func TestCLI_CollectAfterRun(t *testing.T) {
 	dataDir := t.TempDir()
 	t.Cleanup(func() { destroyAll(t, dataDir) })
 
-	taskFile := writeTaskYAML(t, t.TempDir(), "collect-src", gitWorkImage, t.TempDir())
+	taskFile := writeTaskYAML(t, t.TempDir(), "collect-src", gitWorkImage, testutil.GitRepo(t, nil))
 	out := runCLI(t, cliArgs(dataDir, "run", taskFile)...)
 	id := parseID(t, out)
 

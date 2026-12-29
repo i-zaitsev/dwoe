@@ -7,6 +7,7 @@ package run
 import (
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strconv"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/i-zaitsev/dwoe/internal/agent"
 	"github.com/i-zaitsev/dwoe/internal/sandbox"
 	"github.com/i-zaitsev/dwoe/internal/task"
+	"github.com/i-zaitsev/dwoe/internal/template"
 )
 
 // Run is a [Record] together with the task it executes.
@@ -34,7 +36,11 @@ func (r *Run) SandboxSpec(lookup func(string) string) (sandbox.Spec, error) {
 	if err != nil {
 		return sandbox.Spec{}, err
 	}
-	launch, err := agent.NewLaunch(r.Task.Agent, r.Task.Source.PromptFile, lookup)
+	in, err := r.agentInput()
+	if err != nil {
+		return sandbox.Spec{}, err
+	}
+	launch, err := agent.NewLaunch(r.Task.Agent, in, lookup)
 	if err != nil {
 		return sandbox.Spec{}, err
 	}
@@ -65,6 +71,29 @@ func (r *Run) SandboxSpec(lookup func(string) string) (sandbox.Spec, error) {
 		Memory:  memory,
 		Network: network(r.Task),
 	}, nil
+}
+
+// agentInput returns the guidelines of the task and its prompt and spec files,
+// read from the run directory.
+func (r *Run) agentInput() (agent.Input, error) {
+	guidelines, err := template.GuidelinesMD(&template.Data{
+		AllowedDomains: slices.Concat(r.Task.Network.Proxy.AllowList, r.Task.Network.AllowListExtra),
+	})
+	if err != nil {
+		return agent.Input{}, err
+	}
+	in := agent.Input{Guidelines: guidelines, PromptFile: r.Task.Source.PromptFile}
+	for _, name := range []string{r.Task.Source.PromptFile, r.Task.Source.SpecFile} {
+		if name == "" {
+			continue
+		}
+		data, errRead := os.ReadFile(r.Dir().TaskFile(name))
+		if errRead != nil {
+			return agent.Input{}, fmt.Errorf("task file: %w", errRead)
+		}
+		in.Files = append(in.Files, agent.File{Path: name, Content: data})
+	}
+	return in, nil
 }
 
 // sandboxName returns the name of the sandbox of the run: the run name and the

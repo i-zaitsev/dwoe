@@ -152,15 +152,23 @@ func TestNewPlan_files(t *testing.T) {
 	t.Parallel()
 
 	spec := testSpec(sandbox.Network{Open: true})
-	spec.Files = []sandbox.File{{Path: "/home/agent/.claude/settings.json", Content: []byte("{}")}}
+	spec.Files = []sandbox.File{
+		{Path: "/home/agent/.claude/CLAUDE.md", Content: []byte("rules")},
+		{Path: "/task/CLAUDE.md", Content: []byte("task")},
+		{Path: "/task/config.yaml", Content: []byte("spec")},
+	}
 
 	p, err := newPlan(spec)
 
 	assert.ErrVal(t, err).Nil().Fatal()
-	assert.NoDiff(t, []hostFile{{Path: "/data/ws/settings.json", Content: []byte("{}")}}, p.Files)
+	assert.NoDiff(t, []hostFile{
+		{Path: "/data/ws/files/home/agent/.claude/CLAUDE.md", Content: []byte("rules")},
+		{Path: "/data/ws/files/task/CLAUDE.md", Content: []byte("task")},
+		{Path: "/data/ws/files/task/config.yaml", Content: []byte("spec")},
+	}, p.Files)
 	assert.NoDiff(t, Mount{
-		Source:   "/data/ws/settings.json",
-		Target:   "/home/agent/.claude/settings.json",
+		Source:   "/data/ws/files/task/config.yaml",
+		Target:   "/task/config.yaml",
 		ReadOnly: true,
 	}, p.Agent.Mounts[len(p.Agent.Mounts)-1])
 }

@@ -153,7 +153,7 @@ func writeTaskFile(t *testing.T, dir, name string) string {
 	t.Helper()
 	return testutil.WriteTaskFile(t, filepath.Join(dir, "task.yaml"), &task.Config{
 		Name:   name,
-		Source: task.Source{LocalPath: t.TempDir()},
+		Source: task.Source{LocalPath: testutil.GitRepo(t, nil)},
 	})
 }
 

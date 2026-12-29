@@ -20,6 +20,7 @@ import (
 	"github.com/i-zaitsev/dwoe/internal/sandbox"
 	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/task/provider"
+	"github.com/i-zaitsev/dwoe/internal/testutil"
 	"github.com/i-zaitsev/pkg/assert"
 	"github.com/i-zaitsev/pkg/cmd"
 )
@@ -241,7 +242,7 @@ func TestRun_injectedRuntimeAndSources_reachTheRunner(t *testing.T) {
 			return err
 		}
 		created, err = runner.Create(task.NewFrom(&task.Config{
-			Source: task.Source{LocalPath: t.TempDir()},
+			Source: task.Source{LocalPath: testutil.GitRepo(t, nil)},
 		}, task.NewGlobal()))
 		return err
 	}}}

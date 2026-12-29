@@ -6,15 +6,11 @@ package workspace
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
-	"io"
-	"io/fs"
 	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -28,58 +24,59 @@ func CloneRepo(repoURL, localPath, branch string) error {
 	return git("clone", "--template=", "--depth", "1", "--branch", branch, "--", repoURL, localPath)
 }
 
-// CopyLocalDir copies all files from src to dst except .git.
-func CopyLocalDir(src, dst string) error {
-	return copyTree(src, dst, ".git")
-}
-
-// CopyTree copies all files from src to dst, including .git.
-func CopyTree(src, dst string) error {
-	return copyTree(src, dst)
-}
-
-// copyTree copies the files of src to dst, skipping entries whose base name is
-// in excludes.
-func copyTree(src, dst string, excludes ...string) error {
-	slog.Info("git: copy", "src", src, "dst", dst, "excludes", excludes)
-	files, err := walkDir(src, excludes...)
+// CloneLocal clones the local repository src into dst with its full history,
+// at the HEAD of src, and removes the remote. It runs without the global git
+// config of the user. It fails unless src is the root of a repository with at
+// least one commit.
+func CloneLocal(src, dst string) error {
+	slog.Info("git: clone local", "src", src, "dst", dst)
+	if err := checkLocalSource(src); err != nil {
+		return err
+	}
+	abs, err := filepath.Abs(src)
 	if err != nil {
-		return fmt.Errorf("copy: %w", err)
+		return fmt.Errorf("clone: %w", err)
 	}
-	var errs []error
-	for _, rel := range files {
-		errs = append(errs, func() error {
-			srcFile := filepath.Join(src, rel)
+	noGlobal := append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull)
+	if _, err = gitOutputEnv(noGlobal, "clone", "--quiet", "--no-local", "--template=", "--", abs, dst); err != nil {
+		return fmt.Errorf("clone: %w", err)
+	}
+	if _, err = wsGit(dst, "remote", "remove", "origin"); err != nil {
+		return fmt.Errorf("clone: %w", err)
+	}
+	return nil
+}
 
-			dstFile := filepath.Join(dst, rel)
-			if errDir := os.MkdirAll(filepath.Dir(dstFile), 0o755); errDir != nil {
-				return fmt.Errorf("copy: mkdir: %w", errDir)
-			}
-			info, errStat := os.Stat(srcFile)
-			if errStat != nil {
-				return fmt.Errorf("copy: stat: %w", errStat)
-			}
-			fIn, errIn := os.Open(srcFile)
-			if errIn != nil {
-				return fmt.Errorf("copy: open: %w", errIn)
-			}
-			defer func() {
-				_ = fIn.Close()
-			}()
-			fOut, errOut := os.OpenFile(dstFile, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode())
-			if errOut != nil {
-				return fmt.Errorf("copy: open: %w", errOut)
-			}
-			if _, errCopy := io.Copy(fOut, fIn); errCopy != nil {
-				defer func() {
-					_ = fOut.Close()
-				}()
-				return fmt.Errorf("copy: %s -> %s: %w", srcFile, dstFile, errCopy)
-			}
-			return fOut.Close()
-		}())
+// checkLocalSource returns an error unless src is the root of a git
+// repository that has a commit.
+func checkLocalSource(src string) error {
+	prefix, err := wsGit(src, "rev-parse", "--show-prefix")
+	if err != nil || prefix != "" {
+		return fmt.Errorf("the source %s is not a git repository: dwoe clones its source.\n"+
+			"Run git init and commit there, or start without a source.", src)
 	}
-	return errors.Join(errs...)
+	if _, err = wsGit(src, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
+		return fmt.Errorf("the source %s has no commit yet: commit there first", src)
+	}
+	return nil
+}
+
+// Progress returns the HEAD of the repository in dir and the number of
+// commits since base.
+func Progress(dir, base string) (string, int, error) {
+	head, err := wsGit(dir, "rev-parse", "HEAD")
+	if err != nil {
+		return "", 0, err
+	}
+	count, err := wsGit(dir, "rev-list", "--count", base+"..HEAD")
+	if err != nil {
+		return "", 0, err
+	}
+	n, err := strconv.Atoi(count)
+	if err != nil {
+		return "", 0, err
+	}
+	return head, n, nil
 }
 
 // ExportPatches writes the commits of repoDir since base as patch files into
@@ -198,8 +195,15 @@ func git(args ...string) error {
 // gitOutput runs git with args and returns what it prints to stdout, without
 // surrounding whitespace. The error of a failed run includes all its output.
 func gitOutput(args ...string) (string, error) {
+	return gitOutputEnv(nil, args...)
+}
+
+// gitOutputEnv is gitOutput with the environment env. A nil env is the
+// environment of dwoe.
+func gitOutputEnv(env []string, args ...string) (string, error) {
 	var stdout, stderr bytes.Buffer
 	cmd := exec.Command("git", args...)
+	cmd.Env = env
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
@@ -229,40 +233,4 @@ func validateGitURL(rawURL string) error {
 		return nil
 	}
 	return fmt.Errorf("invalid git URL: %s", rawURL)
-}
-
-// walkDir returns the non-directory entries under root, relative to root,
-// skipping entries whose base name is in excludes. It fails if root is not a
-// directory.
-func walkDir(root string, excludes ...string) ([]string, error) {
-	info, err := os.Stat(root)
-	if err != nil {
-		return nil, err
-	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("not a directory: %s", root)
-	}
-	var files []string
-	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if path == root {
-			return nil
-		}
-		rel, _ := filepath.Rel(root, path)
-		name := filepath.Base(rel)
-		if d.IsDir() {
-			if slices.Contains(excludes, name) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if slices.Contains(excludes, name) {
-			return nil
-		}
-		files = append(files, rel)
-		return nil
-	})
-	return files, err
 }

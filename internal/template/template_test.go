@@ -99,6 +99,7 @@ func TestTemplate_GuidelinesMD(t *testing.T) {
 	assert.ContainsAll(t, s, data.AllowedDomains...)
 	assert.Contains(t, s, "Autonomous Operation Mode")
 	assert.Contains(t, s, "ALLOWLISTED DOMAINS")
+	assert.Contains(t, s, "Commit all your work before you finish: what is not committed is not in the patches")
 }
 
 func TestTemplate_Allowlist(t *testing.T) {

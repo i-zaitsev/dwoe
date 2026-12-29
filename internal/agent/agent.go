@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path"
 	"strconv"
 	"strings"
 
@@ -18,13 +19,17 @@ import (
 	"github.com/i-zaitsev/dwoe/internal/template"
 )
 
-// Values used to start agents: the default prompt, the Claude settings file in
+// Values used to start agents: the default prompt, the Claude settings file,
+// the guidelines files for Claude and Codex and the folder of the task files in
 // the sandbox, and the names of the Codex and OpenAI keys.
 const (
-	defaultPrompt = "Read the source code and task files in the current directory and complete the task"
-	settingsFile  = "/home/agent/.claude/settings.json"
-	codexKey      = "CODEX_API_KEY"
-	openAIKey     = "OPENAI_API_KEY"
+	defaultPrompt    = "Read the source code and task files in the current directory and complete the task"
+	settingsFile     = "/home/agent/.claude/settings.json"
+	claudeGuidelines = "/home/agent/.claude/CLAUDE.md"
+	codexGuidelines  = "/home/agent/.codex/AGENTS.md"
+	taskDir          = "/task"
+	codexKey         = "CODEX_API_KEY"
+	openAIKey        = "OPENAI_API_KEY"
 )
 
 // File is a file that an agent needs inside the sandbox.
@@ -41,15 +46,25 @@ type Launch struct {
 	Files   []File
 }
 
+// Input is what an agent gets from dwoe besides its settings: the guidelines,
+// the name of the prompt file and the task files, whose paths are base names.
+type Input struct {
+	Guidelines []byte
+	PromptFile string
+	Files      []File
+}
+
 // NewLaunch returns the command, environment and files that start the agent
-// described by cfg. The prompt is the task prompt, an instruction to follow
-// promptFile, or a default one. The credentials of the provider and the values
-// of env_vars are read from the host with lookup.
-func NewLaunch(cfg *task.Agent, promptFile string, lookup func(string) string) (Launch, error) {
+// described by cfg, with the guidelines and the task files of in. The prompt is
+// the task prompt, an instruction to follow the prompt file, or a default one.
+// The credentials of the provider and the values of env_vars are read from the
+// host with lookup.
+func NewLaunch(cfg *task.Agent, in Input, lookup func(string) string) (Launch, error) {
 	p := cfg.Provider
-	prompt := taskPrompt(cfg, promptFile)
+	prompt := taskPrompt(cfg, in.PromptFile)
 
 	launch := Launch{
+		Files: inputFiles(in),
 		Env: map[string]string{
 			"AGENT_PROVIDER": p.Name.String(),
 			"AGENT_MODEL":    p.Model,
@@ -81,7 +96,7 @@ func NewLaunch(cfg *task.Agent, promptFile string, lookup func(string) string) (
 		if err != nil {
 			return Launch{}, err
 		}
-		launch.Files = []File{{Path: settingsFile, Content: settings}}
+		launch.Files = append(launch.Files, File{Path: settingsFile, Content: settings})
 		launch.Command = []string{
 			"claude", "-p", prompt,
 			"--model", p.Model,
@@ -113,9 +128,25 @@ func taskPrompt(cfg *task.Agent, promptFile string) string {
 		return cfg.TaskPrompt
 	}
 	if promptFile != "" {
-		return fmt.Sprintf("Follow the instructions in %s", promptFile)
+		return fmt.Sprintf("Follow the instructions in %s", path.Join(taskDir, promptFile))
 	}
 	return ""
+}
+
+// inputFiles returns the guidelines for Claude and Codex and the task files
+// under the task folder.
+func inputFiles(in Input) []File {
+	var files []File
+	if len(in.Guidelines) > 0 {
+		files = append(files,
+			File{Path: claudeGuidelines, Content: in.Guidelines},
+			File{Path: codexGuidelines, Content: in.Guidelines},
+		)
+	}
+	for _, f := range in.Files {
+		files = append(files, File{Path: path.Join(taskDir, f.Path), Content: f.Content})
+	}
+	return files
 }
 
 // useOpenAIKeyForCodex makes either key work: codex exec authenticates with
