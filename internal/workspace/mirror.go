@@ -31,7 +31,7 @@ func mirror(dir string) (repo, head string, err error) {
 		return "", "", fmt.Errorf("mirror: %w", err)
 	}
 	if err = git("-C", tmp, "fetch", "--quiet", "--no-tags", "--update-shallow", "--", src, "HEAD"); err != nil {
-		return "", "", fmt.Errorf("cannot read the commits of the workspace: %w", err)
+		return "", "", &ReadError{Err: err}
 	}
 	head, err = gitOutput("-C", tmp, "rev-parse", "--verify", "FETCH_HEAD^{commit}")
 	if err != nil {
@@ -39,3 +39,15 @@ func mirror(dir string) (repo, head string, err error) {
 	}
 	return tmp, head, nil
 }
+
+// ReadError is returned when the commits of a workspace cannot be fetched.
+// Err is what git said.
+type ReadError struct {
+	Err error
+}
+
+func (e *ReadError) Error() string {
+	return "cannot read the commits of the workspace: " + e.Err.Error()
+}
+
+func (e *ReadError) Unwrap() error { return e.Err }

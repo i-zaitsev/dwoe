@@ -5,6 +5,7 @@
 package commands
 
 import (
+	"flag"
 	"fmt"
 
 	"github.com/i-zaitsev/dwoe/internal/cli"
@@ -47,20 +48,6 @@ func resolveRun(c cli.Command, e *cli.Env, nameOrID string) (*run.Runner, *run.R
 	return runner, r, nil
 }
 
-// resolveClosedRun creates a runner from the env and resolves a run that is no longer active.
-// A run that has finished but is still recorded as running is settled first.
-func resolveClosedRun(c cli.Command, e *cli.Env, nameOrID string) (*run.Run, error) {
-	runner, err := e.Runner()
-	if err != nil {
-		return nil, cmd.ScopedError(c, err)
-	}
-	r, err := runner.ResolveClosed(e.Context(), nameOrID)
-	if err != nil {
-		return nil, cmd.ScopedError(c, err)
-	}
-	return r, nil
-}
-
 // applyTaskOverrides applies global env overrides (no-proxy and task name) to taskCfg,
 // preferring name over the env task name.
 func applyTaskOverrides(e *cli.Env, taskCfg *task.Config, name string) {
@@ -72,4 +59,17 @@ func applyTaskOverrides(e *cli.Env, taskCfg *task.Config, name string) {
 	} else if e.TaskName() != "" {
 		taskCfg.Name = e.TaskName()
 	}
+}
+
+// oneArg returns the single argument left in fs, named name. It fails if
+// there is none or if anything follows it.
+func oneArg(c cli.Command, fs *flag.FlagSet, name string) (string, error) {
+	arg, err := cmd.RequiredArg(c, fs, name)
+	if err != nil {
+		return "", err
+	}
+	if fs.NArg() > 1 {
+		return "", cmd.ScopedError(c, fmt.Errorf("unexpected argument %q after the name: flags go first", fs.Arg(1)))
+	}
+	return arg, nil
 }

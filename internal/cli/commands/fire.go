@@ -142,11 +142,7 @@ func (c *cmdFire) Run(e *cli.Env) error {
 		if cfg.Source.LocalPath != "" {
 			source = cfg.Source.LocalPath
 		}
-		series := ws.Name
-		if c.work != "" {
-			series = batch.SeriesName(filepath.Base(c.work))
-		}
-		entry := batch.Entry{WorkspaceID: ws.ID, Series: series}
+		entry := batch.Entry{WorkspaceID: ws.ID}
 		if errBatch := batch.AddEntry(e.DataDir(), c.batchID, source, e.Now(), entry); errBatch != nil {
 			return cmd.ScopedError(c, errBatch)
 		}

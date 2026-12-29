@@ -6,7 +6,9 @@ package workspace
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -83,10 +85,18 @@ func Progress(dir, base string) (string, int, error) {
 	return head, n, nil
 }
 
+// ErrNoStart is returned when the history of a workspace no longer contains
+// its start commit.
+var ErrNoStart = errors.New("the history no longer contains its start commit")
+
+// ErrMerge is returned when the history of a workspace since its start commit
+// has a merge commit, which a patch series cannot carry.
+var ErrMerge = errors.New("the history has a merge commit: a patch series cannot carry it")
+
 // ExportPatches writes the commits of repoDir since base as patch files into
-// outDir, one file per commit, and returns their number. Patch files of an
-// earlier export are replaced. Without commits nothing is written.
-// Uncommitted work is not exported.
+// the new folder outDir, one file per commit, and returns their number. It
+// fails if outDir exists. Without commits nothing is written. Uncommitted
+// work is not exported.
 func ExportPatches(repoDir, base, outDir string) (int, error) {
 	slog.Info("git: export-patches", "repo", repoDir, "outDir", outDir)
 
@@ -103,27 +113,22 @@ func ExportPatches(repoDir, base, outDir string) (int, error) {
 	if err != nil {
 		return 0, wrapExport(err)
 	}
-	if err = os.MkdirAll(outDir, 0o755); err != nil {
+	if err = os.MkdirAll(filepath.Dir(outDir), 0o755); err != nil {
 		return 0, wrapExport(err)
 	}
-	stale, err := filepath.Glob(filepath.Join(outDir, "*.patch"))
-	if err != nil {
+	if err = os.Mkdir(outDir, 0o755); err != nil {
 		return 0, wrapExport(err)
 	}
-	for _, file := range stale {
-		if err = os.Remove(file); err != nil {
-			return 0, wrapExport(err)
-		}
-	}
-	if err = git("-C", repo, "format-patch", "-o", outDir, base+".."+head); err != nil {
+	if err = git("-C", repo, "format-patch", "--no-signature", "-o", outDir, base+".."+head); err != nil {
+		_ = os.RemoveAll(outDir)
 		return 0, wrapExport(err)
 	}
 	return n, nil
 }
 
-// ExportMbox writes the commits of repoDir since base as one mbox file and
-// returns their number. Without commits nothing is written. Uncommitted work
-// is not exported.
+// ExportMbox writes the commits of repoDir since base as the new mbox file
+// and returns their number. It fails if file exists. Without commits nothing
+// is written. Uncommitted work is not exported.
 func ExportMbox(repoDir, base, file string) (int, error) {
 	slog.Info("git: export-mbox", "repo", repoDir, "file", file)
 
@@ -136,25 +141,39 @@ func ExportMbox(repoDir, base, file string) (int, error) {
 	if err != nil || n == 0 {
 		return 0, wrapExport(err)
 	}
-	mbox, err := gitOutput("-C", repo, "format-patch", "--stdout", base+".."+head)
-	if err != nil {
-		return 0, wrapExport(err)
-	}
 	if err = os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		return 0, wrapExport(err)
 	}
-	if err = os.WriteFile(file, []byte(mbox+"\n"), 0o644); err != nil {
+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return 0, wrapExport(err)
+	}
+	err = runGit(gitEnv(os.Environ()), f, "-C", repo, "format-patch", "--no-signature", "--stdout", base+".."+head)
+	if err = errors.Join(err, f.Close()); err != nil {
+		_ = os.Remove(file)
 		return 0, wrapExport(err)
 	}
 	return n, nil
 }
 
 // commitsSince returns the resolved base and the number of commits of the
-// mirror repo from base to head. An empty base means the root commit.
+// mirror repo from base to head. An empty base means the root commit. It
+// fails with [ErrNoStart] if base is not an ancestor of head, and with
+// [ErrMerge] if there is a merge commit since base.
 func commitsSince(repo, base, head string) (string, int, error) {
 	base, err := baseOrRoot(repo, base, head)
 	if err != nil {
 		return "", 0, err
+	}
+	if git("-C", repo, "merge-base", "--is-ancestor", base, head) != nil {
+		return "", 0, ErrNoStart
+	}
+	merges, err := gitOutput("-C", repo, "rev-list", "--count", "--min-parents=2", base+".."+head)
+	if err != nil {
+		return "", 0, err
+	}
+	if merges != "0" {
+		return "", 0, ErrMerge
 	}
 	count, err := gitOutput("-C", repo, "rev-list", "--count", base+".."+head)
 	if err != nil {
@@ -204,15 +223,26 @@ func gitOutput(args ...string) (string, error) {
 
 // gitOutputEnv is gitOutput with the environment env.
 func gitOutputEnv(env []string, args ...string) (string, error) {
-	var stdout, stderr bytes.Buffer
-	cmd := exec.Command("git", args...)
-	cmd.Env = env
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("git %v: %w\n%s%s", args, err, stdout.String(), stderr.String())
+	var stdout bytes.Buffer
+	if err := runGit(env, &stdout, args...); err != nil {
+		return "", fmt.Errorf("%w%s", err, stdout.String())
 	}
 	return strings.TrimSpace(stdout.String()), nil
+}
+
+// runGit runs git with args in the environment env and writes what it
+// prints to stdout into stdout. The error of a failed run includes what it
+// printed to stderr.
+func runGit(env []string, stdout io.Writer, args ...string) error {
+	var stderr bytes.Buffer
+	cmd := exec.Command("git", args...)
+	cmd.Env = env
+	cmd.Stdout = stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("git %v: %w\n%s", args, err, stderr.String())
+	}
+	return nil
 }
 
 // repoEnv lists the variables that tie git to one repository: the list of

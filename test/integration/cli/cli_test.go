@@ -125,10 +125,10 @@ func TestCLI_Batch(t *testing.T) {
 	assert.ContainsAll(t, out, "discovered 2 task(s)", "Batch ID:", "Summary: 2 total, 2 completed, 0 failed")
 }
 
-// Runs a task that produces commits inside the container, collects them as
+// Runs a task that produces commits inside the container, exports them as
 // patch files and as an mbox file, and applies both forms with git am, which
 // is the step that dwoe leaves to the user.
-func TestCLI_CollectAfterRun(t *testing.T) {
+func TestCLI_PatchesAfterRun(t *testing.T) {
 	dataDir := t.TempDir()
 	t.Cleanup(func() { destroyAll(t, dataDir) })
 
@@ -137,14 +137,14 @@ func TestCLI_CollectAfterRun(t *testing.T) {
 	id := parseID(t, out)
 
 	outDir := t.TempDir()
-	out = runCLI(t, cliArgs(dataDir, "collect", "--dir", outDir, id)...)
-	assert.ContainsAll(t, out, "Collected 2 patch(es)", "Apply with: git am")
+	out = runCLI(t, cliArgs(dataDir, "patches", "--dir", outDir, id)...)
+	assert.ContainsAll(t, out, "Wrote 2 patch(es)", "Apply with: git am")
 	patches, err := filepath.Glob(filepath.Join(outDir, "collect-src", "*.patch"))
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Len(t, patches, 2)
 
-	out = runCLI(t, cliArgs(dataDir, "collect", "--dir", outDir, "--mbox", id)...)
-	assert.Contains(t, out, "Collected 2 patch(es)")
+	out = runCLI(t, cliArgs(dataDir, "patches", "--dir", outDir, "--mbox", id)...)
+	assert.Contains(t, out, "Wrote 2 patch(es)")
 	mbox := filepath.Join(outDir, "collect-src.mbox")
 
 	for name, files := range map[string][]string{"patch_files": patches, "mbox": {mbox}} {

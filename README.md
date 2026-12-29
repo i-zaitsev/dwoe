@@ -49,13 +49,13 @@ Flags:
 
 Commands:
   batch    <dir>                                                        Run all task files in parallel
-  collect  [--dir DIR] [--mbox] <name|id> | --batch ID                  Collect commits as patch series
   create   <task.yaml>                                                  Create workspace from config
   destroy  <name|id>                                                    Remove workspace
   fire     --repo <url|path> [flags]                                    Quick-start workspace from repo
   inspect  <name|id>                                                    Show detailed workspace info
   list     [--format FMT]                                               List workspaces
   logs     <name|id>                                                    Show workspace logs
+  patches  [--dir DIR] [--mbox] <name|id> | --batch ID                  Write the commits of a run as patch files
   refine   <parent-name|id> --do <prompt> | --work <path>               Refine a completed workspace with a new prompt
   run      <task.yaml>                                                  Create and start workspace
   start    <name|id>                                                    Start existing workspace
@@ -71,9 +71,9 @@ Commands:
 * Use `dwoe list` to show the list of running and finished workers.
 * Use `dwoe inspect <name|id>` to get information about the worker.
 * Use `dwoe sync` to record the outcome of workers that finished while nothing was attached to them, for example after `fire` or `run --detach`.
-* The `list`, `status`, `inspect`, `logs`, and `web` commands only read the data directory. They work without Docker and never change a worker.
-* The `collect` and `refine` commands sync their own worker first, and decline one that is still running.
-* Use `dwoe collect <name|id>` to get the commits of a worker as patch files in `./patches/<name>`, or as one file with `--mbox`.
+* The `list`, `status`, `inspect`, `logs`, `patches`, and `web` commands only read the data directory. They work without Docker and never change a worker.
+* The `refine` command syncs its own worker first, and declines one that is still running. `patches` declines a worker that is still running.
+* Use `dwoe patches <name|id>` to get the commits of a worker as patch files in a new folder `./patches/<name>`, or as one new file with `--mbox`. An existing folder or file is never touched.
 * The patches are never applied by `dwoe`: use `git am` to apply them to a repository.
 
 Each `dwoe fire|run` starts two containers:

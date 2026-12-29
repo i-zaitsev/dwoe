@@ -8,7 +8,8 @@
 package batchinfo
 
 import (
-	"sync"
+	"fmt"
+	"strings"
 
 	"github.com/i-zaitsev/dwoe/internal/batch"
 	"github.com/i-zaitsev/dwoe/internal/cli"
@@ -17,58 +18,80 @@ import (
 
 // Result holds the outcome of processing a single batch entry.
 type Result struct {
-	Series  string // name of the patch series
-	N       int    // the number of commits or patches created by a worker
-	Err     error  // error if the worker failed
-	Skipped bool   // true when the workspace could not be resolved
+	Run        string // name of the run, empty without a workspace
+	TaskFile   string // task file of the entry
+	N          int    // the number of commits or patches written
+	Err        error  // error if the entry failed
+	NotStarted bool   // true when the entry has no workspace
 }
 
-// Collect resolves and processes all batch entries in parallel.
-// The work function is called for each successfully resolved workspace.
-func Collect(
-	e *cli.Env,
-	rec *batch.Record,
-	work func(*run.Run, batch.Entry) (int, error),
-) ([]Result, error) {
-	runner, err := e.Runner()
-	if err != nil {
-		return nil, err
+// Collect resolves the runs of all batch entries through the viewer, one
+// after another, and calls work for each run that was found.
+func Collect(e *cli.Env, rec *batch.Record, work func(*run.Run) (int, error)) []Result {
+	viewer := e.Viewer()
+	results := make([]Result, 0, len(rec.Entries))
+	for _, entry := range rec.Entries {
+		res := Result{TaskFile: entry.TaskFile}
+		if entry.WorkspaceID == "" {
+			res.NotStarted = true
+			results = append(results, res)
+			continue
+		}
+		ws, err := viewer.Resolve(entry.WorkspaceID)
+		if err != nil {
+			res.Err = err
+			results = append(results, res)
+			continue
+		}
+		res.Run = ws.Name
+		res.N, res.Err = work(ws)
+		results = append(results, res)
 	}
-	results := make([]Result, len(rec.Entries))
-	var wg sync.WaitGroup
-	for index, entry := range rec.Entries {
-		wg.Go(func() {
-			var res Result
-			res.Series = entry.Name()
-			ws, errM := runner.ResolveClosed(e.Context(), entry.WorkspaceID)
-			if errM != nil {
-				res.Skipped = true
-				res.Err = errM
-			} else {
-				res.N, res.Err = work(ws, entry)
-			}
-			results[index] = res
-		})
-	}
-	wg.Wait()
-	return results, nil
+	return results
 }
 
-// Report prints per-entry results and returns ok/failed counts.
-// The unit is the label for a successful result, e.g. "commit(s)" or "patch(es)".
-func Report(e *cli.Env, results []Result, unit string) (ok, failed int) {
+// Report prints one line per result and returns the number of results with
+// a nonzero N and the number of failed ones. The unit is the label of N,
+// e.g. "patch(es)"; a result with zero N is printed as "no commits".
+func Report(e *cli.Env, results []Result, unit string) (written, failed int) {
+	nameWidth, taskWidth := 0, 0
 	for _, res := range results {
+		nameWidth = max(nameWidth, len(runName(res)))
+		taskWidth = max(taskWidth, len(taskFile(res)))
+	}
+	for _, res := range results {
+		var outcome string
 		switch {
-		case res.Skipped:
-			e.Print("\t%-24s skipped (%v)\n", res.Series, res.Err)
+		case res.NotStarted:
+			outcome = "not started"
 			failed++
 		case res.Err != nil:
-			e.Print("\t%-24s failed (%v)\n", res.Series, res.Err)
+			first, _, _ := strings.Cut(res.Err.Error(), "\n")
+			outcome = "failed: " + first
 			failed++
+		case res.N == 0:
+			outcome = "no commits"
 		default:
-			e.Print("\t%-24s %d %s\n", res.Series, res.N, unit)
-			ok++
+			outcome = fmt.Sprintf("%d %s", res.N, unit)
+			written++
 		}
+		e.Print(" %-*s  %-*s %s\n", nameWidth, runName(res), taskWidth, taskFile(res), outcome)
 	}
-	return
+	return written, failed
+}
+
+// runName returns the run name of res for a report line.
+func runName(res Result) string {
+	if res.Run == "" {
+		return "(no workspace)"
+	}
+	return res.Run
+}
+
+// taskFile returns the task file of res for a report line.
+func taskFile(res Result) string {
+	if res.TaskFile == "" {
+		return "-"
+	}
+	return res.TaskFile
 }

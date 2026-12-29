@@ -105,11 +105,13 @@ func TestFireCmd_Run(t *testing.T) {
 		assert.ContainsAll(t, setup.stdout.String(), "Started workspace:", "Batch: test-batch")
 	})
 
-	t.Run("with_do_and_batch_names_the_branch_after_the_run", func(t *testing.T) {
+	t.Run("with_batch_records_only_the_run", func(t *testing.T) {
 		t.Parallel()
 		setup := newCmdTestSetup(t)
+		workFile := filepath.Join(t.TempDir(), "sub", "task.md")
+		testutil.WriteFile(t, workFile, "do the thing")
 
-		cmd := &cmdFire{repo: testutil.GitRepo(t, nil), do: "just do it", batchID: "test-batch"}
+		cmd := &cmdFire{repo: testutil.GitRepo(t, nil), work: workFile, batchID: "test-batch"}
 		assert.ErrVal(t, cmd.Run(setup.env)).Nil().Fatal()
 
 		records, err := setup.store.List()
@@ -117,8 +119,7 @@ func TestFireCmd_Run(t *testing.T) {
 		assert.Len(t, records, 1)
 		rec, err := batch.LoadRecord(setup.dataDir, "test-batch")
 		assert.ErrVal(t, err).Nil().Fatal()
-		assert.Len(t, rec.Entries, 1)
-		assert.Eq(t, rec.Entries[0].Series, records[0].Name)
+		assert.Eq(t, rec.Entries, []batch.Entry{{WorkspaceID: records[0].ID}})
 	})
 }
 

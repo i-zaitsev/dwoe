@@ -138,8 +138,8 @@ func Example_batchParallel() {
 
 	x.dwoe("batch", ".")
 	x.dwoe("list")
-	x.dwoe("collect", "--batch", "00000004-0000-4000-8000-000000000000")
-	x.dwoe("collect", "--batch", "00000004-0000-4000-8000-000000000000", "--dir", "./mail", "--mbox")
+	x.dwoe("patches", "--batch", "00000004-0000-4000-8000-000000000000")
+	x.dwoe("patches", "--batch", "00000004-0000-4000-8000-000000000000", "--dir", "./mail", "--mbox")
 	// Unordered output:
 	// $ dwoe batch .
 	// batch: discovered 3 task(s) in .
@@ -174,28 +174,30 @@ func Example_batchParallel() {
 	// super-crisp-lobster  00000003  completed  success  2026-01-01 12:00:00  2026-01-01 12:00:00  2026-01-01 12:00:00
 	// tough-hardy-stork    00000002  completed  success  2026-01-01 12:00:00  2026-01-01 12:00:00  2026-01-01 12:00:00
 	// witty-crisp-shark    00000001  completed  success  2026-01-01 12:00:00  2026-01-01 12:00:00  2026-01-01 12:00:00
-	// $ dwoe collect --batch 00000004-0000-4000-8000-000000000000
-	// Started collecting workspaces:
-	// 	task-greet               1 patch(es)
-	// 	task-math                1 patch(es)
-	// 	task-reverse             1 patch(es)
+	// $ dwoe patches --batch 00000004-0000-4000-8000-000000000000
+	// Patches of batch 00000004-0000-4000-8000-000000000000:
+	//  witty-crisp-shark    task-greet.yaml   1 patch(es)
+	//  tough-hardy-stork    task-math.yaml    1 patch(es)
+	//  super-crisp-lobster  task-reverse.yaml 1 patch(es)
 	//
-	// Collected 3/3 workspaces into patches
-	// $ dwoe collect --batch 00000004-0000-4000-8000-000000000000 --dir ./mail --mbox
-	// Started collecting workspaces:
-	// 	task-greet               1 patch(es)
-	// 	task-math                1 patch(es)
-	// 	task-reverse             1 patch(es)
+	// Wrote 3 of 3 into patches
+	// Only commits are exported. For files that were not committed: dwoe collect --batch 00000004-0000-4000-8000-000000000000
+	// $ dwoe patches --batch 00000004-0000-4000-8000-000000000000 --dir ./mail --mbox
+	// Patches of batch 00000004-0000-4000-8000-000000000000:
+	//  witty-crisp-shark    task-greet.yaml   1 patch(es)
+	//  tough-hardy-stork    task-math.yaml    1 patch(es)
+	//  super-crisp-lobster  task-reverse.yaml 1 patch(es)
 	//
-	// Collected 3/3 workspaces into ./mail
+	// Wrote 3 of 3 into ./mail
+	// Only commits are exported. For files that were not committed: dwoe collect --batch 00000004-0000-4000-8000-000000000000
 }
 
 func Example_collectPatches() {
 	x := newExample("05-collect-patches")
 
 	x.dwoe("run", "-d", "task.yaml")
-	x.dwoe("collect", "slugify")
-	x.dwoe("collect", "--mbox", "slugify")
+	x.dwoe("patches", "slugify")
+	x.dwoe("patches", "--mbox", "slugify")
 	x.git("repo", "-c", "user.name=Owner", "-c", "user.email=owner@test.dev", "am", "../patches/slugify.mbox")
 	x.git("repo", "log", "--format=%s")
 	// Output:
@@ -206,12 +208,14 @@ func Example_collectPatches() {
 	// - Status: running
 	// - Path: <out>/05-collect-patches/data/workspaces/00000001-0000-4000-8000-000000000000
 	// View logs: dwoe logs 00000001-0000-4000-8000-000000000000
-	// $ dwoe collect slugify
-	// Collected 1 patch(es) from slugify
+	// $ dwoe patches slugify
+	// Wrote 1 patch(es) of slugify to patches/slugify
 	// Apply with: git am patches/slugify/*.patch
-	// $ dwoe collect --mbox slugify
-	// Collected 1 patch(es) from slugify
+	// Only commits are exported. For files that were not committed: dwoe collect slugify
+	// $ dwoe patches --mbox slugify
+	// Wrote 1 patch(es) of slugify to patches/slugify.mbox
 	// Apply with: git am patches/slugify.mbox
+	// Only commits are exported. For files that were not committed: dwoe collect slugify
 	// $ git -c user.name=Owner -c user.email=owner@test.dev am ../patches/slugify.mbox
 	// Applying: noop: record the prompt
 	// $ git log --format=%s
@@ -223,9 +227,9 @@ func Example_batchAndMerge() {
 	x := newExample("06-batch-and-merge")
 
 	x.dwoe("batch", ".")
-	x.dwoe("collect", "--batch", "00000003-0000-4000-8000-000000000000", "--dir", "./repo/patches")
+	x.dwoe("patches", "--batch", "00000003-0000-4000-8000-000000000000", "--dir", "./repo/patches")
 	x.dwoe("fire", "--repo", "./repo", "--batch", "00000003-0000-4000-8000-000000000000", "--do", "Apply the patches and commit the merged result.")
-	x.dwoe("collect", "--batch", "00000003-0000-4000-8000-000000000000", "--dir", "./merged")
+	x.dwoe("patches", "--batch", "00000003-0000-4000-8000-000000000000", "--dir", "./merged")
 	// Unordered output:
 	// $ dwoe batch .
 	// batch: discovered 2 task(s) in .
@@ -248,25 +252,27 @@ func Example_batchAndMerge() {
 	//   witty-crisp-shark        completed (exit 0)
 	//
 	// Summary: 2 total, 2 completed, 0 failed
-	// $ dwoe collect --batch 00000003-0000-4000-8000-000000000000 --dir ./repo/patches
-	// Started collecting workspaces:
-	// 	task-api                 1 patch(es)
-	// 	task-cli                 1 patch(es)
+	// $ dwoe patches --batch 00000003-0000-4000-8000-000000000000 --dir ./repo/patches
+	// Patches of batch 00000003-0000-4000-8000-000000000000:
+	//  witty-crisp-shark  task-api.yaml 1 patch(es)
+	//  tough-hardy-stork  task-cli.yaml 1 patch(es)
 	//
-	// Collected 2/2 workspaces into ./repo/patches
+	// Wrote 2 of 2 into ./repo/patches
+	// Only commits are exported. For files that were not committed: dwoe collect --batch 00000003-0000-4000-8000-000000000000
 	// $ dwoe fire --repo ./repo --batch 00000003-0000-4000-8000-000000000000 --do Apply the patches and commit the merged result.
 	// Started workspace: super-crisp-lobster
 	// - ID: 00000004-0000-4000-8000-000000000000
 	// - Starts from: 782b8a6 of <out>/06-batch-and-merge/project/repo
 	// - Batch: 00000003-0000-4000-8000-000000000000
 	// View logs: dwoe logs 00000004-0000-4000-8000-000000000000
-	// $ dwoe collect --batch 00000003-0000-4000-8000-000000000000 --dir ./merged
-	// Started collecting workspaces:
-	// 	task-api                 1 patch(es)
-	// 	task-cli                 1 patch(es)
-	// 	super-crisp-lobster      1 patch(es)
+	// $ dwoe patches --batch 00000003-0000-4000-8000-000000000000 --dir ./merged
+	// Patches of batch 00000003-0000-4000-8000-000000000000:
+	//  witty-crisp-shark    task-api.yaml 1 patch(es)
+	//  tough-hardy-stork    task-cli.yaml 1 patch(es)
+	//  super-crisp-lobster  -             1 patch(es)
 	//
-	// Collected 3/3 workspaces into ./merged
+	// Wrote 3 of 3 into ./merged
+	// Only commits are exported. For files that were not committed: dwoe collect --batch 00000003-0000-4000-8000-000000000000
 }
 
 func Example_customPrompt() {

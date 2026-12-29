@@ -6,6 +6,7 @@ package workspace
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -64,7 +65,7 @@ func TestExportPatches_NoAgentCommits(t *testing.T) {
 	assert.NoPathExists(t, outDir)
 }
 
-func TestExportPatches_again_replacesTheOldFiles(t *testing.T) {
+func TestExportPatches_again_stopsAndLeavesTheOldFiles(t *testing.T) {
 	t.Parallel()
 
 	wsDir := initTestRepo(t, "Agent", "agent@test.dev")
@@ -76,11 +77,133 @@ func TestExportPatches_again_replacesTheOldFiles(t *testing.T) {
 
 	n, err := ExportPatches(wsDir, "", outDir)
 
-	assert.ErrVal(t, err).Nil().Fatal()
-	assert.Eq(t, n, 1)
+	assert.ErrVal(t, err).Is(fs.ErrExist).Fatal()
+	assert.Zero(t, n)
 	patches, _ := filepath.Glob(filepath.Join(outDir, "*.patch"))
 	assert.Len(t, patches, 1)
-	assert.Contains(t, filepath.Base(patches[0]), "Second-title")
+	assert.Contains(t, filepath.Base(patches[0]), "First-title")
+}
+
+func TestExportPatches_subjectLikeAnExistingFile_cannotOverwrite(t *testing.T) {
+	t.Parallel()
+
+	wsDir := initTestRepo(t, "Agent", "agent@test.dev")
+	addCommit(t, wsDir, "one.go", "package main", "Notes")
+	outDir := t.TempDir()
+	mine := filepath.Join(outDir, "0001-Notes.patch")
+	testutil.WriteFile(t, mine, "my own file")
+
+	_, err := ExportPatches(wsDir, "", outDir)
+
+	assert.ErrVal(t, err).Is(fs.ErrExist).Fatal()
+	data, err := os.ReadFile(mine)
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Eq(t, string(data), "my own file")
+}
+
+func TestExport_historyThatCannotBeExported_stops(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		prepare func(t *testing.T, dir string) (base string)
+		want    error
+	}{
+		{
+			name: "merge_commit",
+			prepare: func(t *testing.T, dir string) string {
+				base := headOf(t, dir)
+				mustGit(t, "-C", dir, "checkout", "--quiet", "-b", "side")
+				addCommit(t, dir, "side.go", "package side", "Side work")
+				mustGit(t, "-C", dir, "checkout", "--quiet", "main")
+				addCommit(t, dir, "main.go", "package main", "Main work")
+				mustGit(t, "-C", dir, "merge", "--quiet", "--no-edit", "side")
+				return base
+			},
+			want: ErrMerge,
+		},
+		{
+			name: "amended_start_commit",
+			prepare: func(t *testing.T, dir string) string {
+				base := headOf(t, dir)
+				mustGit(t, "-C", dir, "commit", "--quiet", "--amend", "-m", "Rewritten start")
+				addCommit(t, dir, "a.go", "package a", "Add a")
+				return base
+			},
+			want: ErrNoStart,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			wsDir := initTestRepo(t, "Agent", "agent@test.dev")
+			base := tc.prepare(t, wsDir)
+			out := t.TempDir()
+
+			_, errPatches := ExportPatches(wsDir, base, filepath.Join(out, "series"))
+			_, errMbox := ExportMbox(wsDir, base, filepath.Join(out, "series.mbox"))
+
+			assert.ErrVal(t, errPatches).Is(tc.want)
+			assert.ErrVal(t, errMbox).Is(tc.want)
+			entries, err := os.ReadDir(out)
+			assert.ErrVal(t, err).Nil().Fatal()
+			assert.Len(t, entries, 0)
+		})
+	}
+}
+
+func TestExport_unreadableWorkspace_stopsAndCreatesNothing(t *testing.T) {
+	t.Parallel()
+
+	wsDir := damagedRepo(t)
+	out := filepath.Join(t.TempDir(), "out")
+
+	_, errPatches := ExportPatches(wsDir, "", filepath.Join(out, "series"))
+	_, errMbox := ExportMbox(wsDir, "", filepath.Join(out, "series.mbox"))
+
+	assert.ErrVal(t, errPatches).As(new(*ReadError))
+	assert.ErrVal(t, errMbox).As(new(*ReadError))
+	assert.NoPathExists(t, out)
+}
+
+func TestExportMbox_existingFile_stops(t *testing.T) {
+	t.Parallel()
+
+	wsDir := initTestRepo(t, "Agent", "agent@test.dev")
+	addCommit(t, wsDir, "one.go", "package one", "Add one")
+	file := filepath.Join(t.TempDir(), "series.mbox")
+	testutil.WriteFile(t, file, "my own mail")
+
+	n, err := ExportMbox(wsDir, "", file)
+
+	assert.ErrVal(t, err).Is(fs.ErrExist).Fatal()
+	assert.Zero(t, n)
+	data, err := os.ReadFile(file)
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Eq(t, string(data), "my own mail")
+}
+
+func TestExportMbox_lastHunkEndsWithEmptyContextLine_applies(t *testing.T) {
+	t.Parallel()
+
+	wsDir := initTestRepo(t, "Agent", "agent@test.dev")
+	addCommit(t, wsDir, "notes.txt", "a\nb\n\n", "Add notes")
+	base := headOf(t, wsDir)
+	targetDir := filepath.Join(t.TempDir(), "target")
+	mustGit(t, "clone", "--quiet", wsDir, targetDir)
+	addCommit(t, wsDir, "notes.txt", "a\nc\n\n", "Change notes")
+	file := filepath.Join(t.TempDir(), "series.mbox")
+
+	n, err := ExportMbox(wsDir, base, file)
+
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Eq(t, n, 1)
+	data, err := os.ReadFile(file)
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.True(t, strings.HasSuffix(string(data), "\n \n"))
+	mustGit(t, "-C", targetDir, "-c", "user.name=Owner", "-c", "user.email=owner@test.dev", "am", file)
+	got, err := os.ReadFile(filepath.Join(targetDir, "notes.txt"))
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Eq(t, string(got), "a\nc\n\n")
 }
 
 func TestExportMbox_appliesCleanly(t *testing.T) {
@@ -229,14 +352,14 @@ func TestExport_uncommittedWork_isNotExported(t *testing.T) {
 		{
 			name: "staged_tracked_change",
 			prepare: func(t *testing.T, dir string) {
-				testutil.WriteFile(t, filepath.Join(dir, "file.txt"), "changed")
+				testutil.WriteFile(t, filepath.Join(dir, "file.txt"), "uncommitted-edit")
 				mustGit(t, "-C", dir, "add", "file.txt")
 			},
 		},
 		{
 			name: "modified_tracked_file",
 			prepare: func(t *testing.T, dir string) {
-				testutil.WriteFile(t, filepath.Join(dir, "file.txt"), "changed")
+				testutil.WriteFile(t, filepath.Join(dir, "file.txt"), "uncommitted-edit")
 			},
 		},
 		{
@@ -251,26 +374,39 @@ func TestExport_uncommittedWork_isNotExported(t *testing.T) {
 		},
 	}
 	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			wsDir := initTestRepo(t, "Agent", "agent@test.dev")
-			tc.prepare(t, wsDir)
-			out := t.TempDir()
-			exports := map[string]func() (int, error){
-				"patches": func() (int, error) { return ExportPatches(wsDir, "", filepath.Join(out, "series")) },
-				"mbox":    func() (int, error) { return ExportMbox(wsDir, "", filepath.Join(out, "series.mbox")) },
-			}
-			for form, export := range exports {
-				n, err := export()
-
-				if err != nil {
-					t.Fatalf("%s: %v", form, err)
+		for _, commits := range []int{0, 1} {
+			t.Run(fmt.Sprintf("%s/commits=%d", tc.name, commits), func(t *testing.T) {
+				t.Parallel()
+				wsDir := initTestRepo(t, "Agent", "agent@test.dev")
+				if commits > 0 {
+					addCommit(t, wsDir, "a.go", "package a", "Add a")
 				}
-				assert.Zero(t, n)
-			}
-			assert.NoPathExists(t, filepath.Join(out, "series"))
-			assert.NoPathExists(t, filepath.Join(out, "series.mbox"))
-		})
+				tc.prepare(t, wsDir)
+				out := t.TempDir()
+				series, mbox := filepath.Join(out, "series"), filepath.Join(out, "series.mbox")
+
+				nPatches, errPatches := ExportPatches(wsDir, "", series)
+				nMbox, errMbox := ExportMbox(wsDir, "", mbox)
+
+				assert.ErrVal(t, errPatches).Nil().Fatal()
+				assert.ErrVal(t, errMbox).Nil().Fatal()
+				assert.Eq(t, nPatches, commits)
+				assert.Eq(t, nMbox, commits)
+				if commits == 0 {
+					assert.NoPathExists(t, series)
+					assert.NoPathExists(t, mbox)
+					return
+				}
+				entries, err := os.ReadDir(series)
+				assert.ErrVal(t, err).Nil().Fatal()
+				assert.Len(t, entries, 1)
+				assert.Eq(t, entries[0].Name(), "0001-Add-a.patch")
+				data, err := os.ReadFile(mbox)
+				assert.ErrVal(t, err).Nil().Fatal()
+				assert.False(t, strings.Contains(string(data), "PROGRESS.md"))
+				assert.False(t, strings.Contains(string(data), "uncommitted-edit"))
+			})
+		}
 	}
 }
 

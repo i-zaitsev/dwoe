@@ -47,35 +47,16 @@ func NewRecord(id string, createdAt time.Time, sourceDir string, taskFiles, ids 
 		rec.Entries[i] = Entry{
 			TaskFile:    tf,
 			WorkspaceID: ids[i],
-			Series:      SeriesName(tf),
 		}
 	}
 	return rec
 }
 
 // Entry represents a single task in a batch of work.
-// Each task works in its own workspace based on the provided task file, and its
-// result is collected as a patch series. Series is the name of that series.
-// Branch is the same name in records written by earlier versions.
+// Each task works in its own workspace based on the provided task file.
 type Entry struct {
 	TaskFile    string `json:"task_file"`
 	WorkspaceID string `json:"workspace_id"`
-	Series      string `json:"series,omitempty"`
-	Branch      string `json:"branch,omitempty"`
-}
-
-// Name returns the name of the patch series of the entry.
-func (e Entry) Name() string {
-	if e.Series != "" {
-		return e.Series
-	}
-	return e.Branch
-}
-
-// SeriesName returns the name of a patch series based on the task file path.
-// The name is the task file path without the .yaml extension.
-func SeriesName(taskFile string) string {
-	return strings.TrimSuffix(filepath.ToSlash(taskFile), ".yaml")
 }
 
 // SaveRecord saves the batch work metadata to collect results when the tasks are done.
