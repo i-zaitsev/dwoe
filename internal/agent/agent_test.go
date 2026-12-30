@@ -137,25 +137,34 @@ func TestNewLaunch_unknownProvider_fails(t *testing.T) {
 func TestNewLaunch_prompt(t *testing.T) {
 	t.Parallel()
 
-	const promptFile = "TASK.md"
+	const (
+		promptFile = "TASK.md"
+		specFile   = "SPEC.md"
+		followFile = "Follow the instructions in /task/TASK.md"
+		readSpec   = "\n\nThe specification of the task is in /task/SPEC.md"
+	)
 	tests := []struct {
 		name       string
 		taskPrompt string
 		promptFile string
+		specFile   string
 		wantArg    string
 		wantEnv    string
 	}{
-		{"prompt_file", "", promptFile, "Follow the instructions in /task/TASK.md", "Follow the instructions in /task/TASK.md"},
-		{"prompt_file_and_task_prompt", "do the thing", promptFile, "do the thing", "do the thing"},
-		{"task_prompt", "do the thing", "", "do the thing", "do the thing"},
-		{"no_prompt", "", "", defaultPrompt, ""},
+		{"prompt_file", "", promptFile, "", followFile, followFile},
+		{"prompt_file_and_task_prompt", "do the thing", promptFile, "", "do the thing", "do the thing"},
+		{"task_prompt", "do the thing", "", "", "do the thing", "do the thing"},
+		{"no_prompt", "", "", "", defaultPrompt, ""},
+		{"spec_file", "", "", specFile, defaultPrompt + readSpec, defaultPrompt + readSpec},
+		{"prompt_file_and_spec_file", "", promptFile, specFile, followFile + readSpec, followFile + readSpec},
+		{"task_prompt_and_spec_file", "do the thing", "", specFile, "do the thing" + readSpec, "do the thing" + readSpec},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			cfg := agentConfig(task.Agent{TaskPrompt: tt.taskPrompt})
 
-			launch, err := NewLaunch(cfg, Input{PromptFile: tt.promptFile}, noEnv)
+			launch, err := NewLaunch(cfg, Input{PromptFile: tt.promptFile, SpecFile: tt.specFile}, noEnv)
 
 			assert.ErrVal(t, err).Nil().Fatal()
 			assert.Eq(t, launch.Command[2], tt.wantArg)

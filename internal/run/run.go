@@ -82,7 +82,11 @@ func (r *Run) agentInput() (agent.Input, error) {
 	if err != nil {
 		return agent.Input{}, err
 	}
-	in := agent.Input{Guidelines: guidelines, PromptFile: r.Task.Source.PromptFile}
+	in := agent.Input{
+		Guidelines: guidelines,
+		PromptFile: r.Task.Source.PromptFile,
+		SpecFile:   r.Task.Source.SpecFile,
+	}
 	for _, name := range []string{r.Task.Source.PromptFile, r.Task.Source.SpecFile} {
 		if name == "" {
 			continue

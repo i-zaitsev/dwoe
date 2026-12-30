@@ -23,7 +23,7 @@ import (
 // the guidelines files for Claude and Codex and the folder of the task files in
 // the sandbox, and the names of the Codex and OpenAI keys.
 const (
-	defaultPrompt    = "Read the source code and task files in the current directory and complete the task"
+	defaultPrompt    = "Read the source code in the current directory and complete the task"
 	settingsFile     = "/home/agent/.claude/settings.json"
 	claudeGuidelines = "/home/agent/.claude/CLAUDE.md"
 	codexGuidelines  = "/home/agent/.codex/AGENTS.md"
@@ -47,21 +47,23 @@ type Launch struct {
 }
 
 // Input is what an agent gets from dwoe besides its settings: the guidelines,
-// the name of the prompt file and the task files, whose paths are base names.
+// the names of the prompt file and the spec file, and the task files, whose
+// paths are base names.
 type Input struct {
 	Guidelines []byte
 	PromptFile string
+	SpecFile   string
 	Files      []File
 }
 
 // NewLaunch returns the command, environment and files that start the agent
 // described by cfg, with the guidelines and the task files of in. The prompt is
-// the task prompt, an instruction to follow the prompt file, or a default one.
-// The credentials of the provider and the values of env_vars are read from the
-// host with lookup.
+// the task prompt, an instruction to follow the prompt file, or a default one,
+// and it says where the spec file is if there is one. The credentials of the
+// provider and the values of env_vars are read from the host with lookup.
 func NewLaunch(cfg *task.Agent, in Input, lookup func(string) string) (Launch, error) {
 	p := cfg.Provider
-	prompt := taskPrompt(cfg, in.PromptFile)
+	prompt := taskPrompt(cfg, in)
 
 	launch := Launch{
 		Files: inputFiles(in),
@@ -121,16 +123,22 @@ func NewLaunch(cfg *task.Agent, in Input, lookup func(string) string) (Launch, e
 	return launch, nil
 }
 
-// taskPrompt returns the prompt configured in cfg or one that points to
-// promptFile, and an empty string if neither is set.
-func taskPrompt(cfg *task.Agent, promptFile string) string {
-	if cfg.TaskPrompt != "" {
-		return cfg.TaskPrompt
+// taskPrompt returns the prompt configured in cfg or one that points to the
+// prompt file of in, and an empty string if neither is set. With a spec file
+// the prompt also says where that is, after the default prompt if there is no
+// other.
+func taskPrompt(cfg *task.Agent, in Input) string {
+	prompt := cfg.TaskPrompt
+	if prompt == "" && in.PromptFile != "" {
+		prompt = fmt.Sprintf("Follow the instructions in %s", path.Join(taskDir, in.PromptFile))
 	}
-	if promptFile != "" {
-		return fmt.Sprintf("Follow the instructions in %s", path.Join(taskDir, promptFile))
+	if in.SpecFile == "" {
+		return prompt
 	}
-	return ""
+	if prompt == "" {
+		prompt = defaultPrompt
+	}
+	return fmt.Sprintf("%s\n\nThe specification of the task is in %s", prompt, path.Join(taskDir, in.SpecFile))
 }
 
 // inputFiles returns the guidelines for Claude and Codex and the task files

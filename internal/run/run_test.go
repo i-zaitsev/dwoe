@@ -112,6 +112,27 @@ func TestRun_SandboxSpec_usesHostEnvAndPromptFile(t *testing.T) {
 	assert.Eq(t, len(files), 3)
 }
 
+func TestRun_SandboxSpec_specFile_isNamedInThePrompt(t *testing.T) {
+	t.Parallel()
+
+	r := newRun(noProxy, func(cfg *task.Config) {
+		cfg.Source = task.Source{SpecFile: "SPEC.md"}
+	})
+	r.BasePath = t.TempDir()
+	testutil.WriteFile(t, r.Dir().TaskFile("SPEC.md"), "the spec")
+
+	spec, err := r.SandboxSpec(noEnv)
+
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Contains(t, spec.Command[2], "The specification of the task is in /task/SPEC.md")
+	assert.Eq(t, spec.Env["TASK_PROMPT"], spec.Command[2])
+	files := make(map[string]string)
+	for _, f := range spec.Files {
+		files[f.Path] = string(f.Content)
+	}
+	assert.Eq(t, files["/task/SPEC.md"], "the spec")
+}
+
 func TestRun_SandboxSpec_invalidResources_fails(t *testing.T) {
 	t.Parallel()
 
