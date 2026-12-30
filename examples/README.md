@@ -61,13 +61,21 @@ Prerequisites:
 * A Claude Code OAuth token from `claude setup-token`
 * Agent images built from `docker` with `make images`, or any custom image with a compatible entrypoint
 
+A local source must be a git repository with a commit, and the sources of the examples are plain folders.
+Copy the example and commit its source first, as the tests do:
+
 ```bash
 export CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-...
-cd examples/testdata/02-single-task
+cp -R examples/testdata/02-single-task /tmp/02-single-task
+cd /tmp/02-single-task
+git -C repo init --quiet
+git -C repo add --all
+git -C repo commit --quiet -m "Initial commit"
 dwoe run task.yaml
 ```
 
-The OpenAI Codex example in `testdata/09-codex` uses the same images and only needs an OpenAI key:
+The OpenAI Codex example in `testdata/09-codex` is prepared the same way, uses the same images and only needs an
+OpenAI key:
 
 ```bash
 export OPENAI_API_KEY=sk-...
@@ -80,20 +88,29 @@ When `dwoe` starts a task, it creates a workspace under `~/.dwoe/workspaces/{id}
 ```
 {id}/
 ├── config.yaml             # saved task config
+├── task                    # the prompt and spec file of the task
+│   └── prompt.md
+├── files                   # (ro) what is mounted for the agent, by its path in the container
+│   ├── home/agent/.claude
+│   │   ├── CLAUDE.md       # the guidelines of dwoe
+│   │   └── settings.json   # Claude Code permissions
+│   ├── home/agent/.codex
+│   │   └── AGENTS.md       # the same guidelines for Codex
+│   └── task
+│       └── prompt.md       # /task/prompt.md
 ├── logs
 │   ├── agent               # /logs in the container
-│   │   └── container.log
+│   │   ├── container.log
+│   │   └── exit_code
 │   └── proxy               # /var/log/squid in the proxy container
 │       └── access.log
 ├── proxy
 │   ├── allowlist.txt       # (ro) /etc/squid/allowlist.txt
 │   └── squid.conf          # (ro) /etc/squid/squid.conf
-├── settings.json           # (ro) Claude Code permissions
-└── workspace               # /workspace in the container
-    ├── CLAUDE.md
+└── workspace               # /workspace in the container: a clone of the source
     ├── PROGRESS.md
-    ├── hello.py
-    └── task.md
+    ├── go.mod
+    └── main.go
 ```
 
 The location of workspaces can be changed with the `--datadir` flag.

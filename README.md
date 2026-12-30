@@ -194,10 +194,11 @@ A runtime decides where the agent command of a run executes. `--runtime` and `DW
   environment of `dwoe`. There is no isolation, and any provider runs: this is at the user's own risk. Nothing is
   mounted, so the agent command of a real provider must be installed on the host
 
-With the `noop` provider, the host runtime needs no Docker and no model, which suits trying out commands and tests:
+With the `noop` provider, the host runtime needs no Docker and no model, which suits trying out commands and tests.
+`fire` prints the name of the new workspace, which `collect` takes:
 ```bash
 dwoe --runtime host --provider noop fire --do "say ok"
-dwoe collect 00000001
+dwoe collect <name>
 ```
 
 `patches` and `collect` only read the data directory, so they work the same for runs of either runtime.
