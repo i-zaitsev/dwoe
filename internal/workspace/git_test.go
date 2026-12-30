@@ -316,9 +316,13 @@ func TestValidateGitURL(t *testing.T) {
 	}
 }
 
+// mustGit runs git with args and without its automatic maintenance. A commit
+// starts that in the background, and it keeps a lock file in the repository
+// for a moment, which a test that lists the repository would see.
 func mustGit(t *testing.T, args ...string) {
 	t.Helper()
-	out, err := exec.Command("git", args...).CombinedOutput()
+	full := append([]string{"-c", "maintenance.auto=false"}, args...)
+	out, err := exec.Command("git", full...).CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
