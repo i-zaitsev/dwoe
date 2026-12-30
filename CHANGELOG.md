@@ -1,5 +1,42 @@
 # Changelog
 
+## v0.2.0 (2026-12-30)
+
+### Features
+
+- `dwoe patches` exports a run's commits as patch files or one mbox
+- `dwoe collect` copies run's files into a new folder (no git involved)
+- `dwoe sync` explicitly records the outcome of finished runs to stop running it upon each (read-only) query
+- Using `--runtime host` to run the agent without Docker
+- A `noop` provider for testing and trying commands without actual API calls
+- Runs without a source: `source.empty=true` config or `fire` without `--repo`
+- Env variables: `DWOE_DATADIR`, `DWOE_RUNTIME`, `DWOE_PROVIDER`
+
+### Fixes
+
+- Races between `stop`, `sync`, `batch` and cleanup
+- A batch keeps going when one task fails to start
+- The `stop` command reaches the agent and the retries are bounded
+- Safer host git: no hooks, global config, or repo-bound vars
+- Valid Claude settings JSON
+- Proxy tunnels only to port 443
+
+### Breaking
+
+- The source is cloned, not copied: untracked or uncommited files are ignored
+- The `refine` command continues from the parent's commits only
+- The `collect` command copies files without git, losing the `--repo` and `--branch` options
+- Restricted run names and batch IDs: letters, digits, hyphens, underscores, and periods, max 40 chars
+- Prompt and spec files are mounted at `/task` outside the workspace
+- Rebuild agent images
+- Runs from older binaries are not tracked
+
+### Other
+
+- Implementation divided into `run`, `sandbox` and `agent`
+- Docker only behind `sandbox.Runtime` interface
+- Examples run as Go example tests with the built binary
+
 ## v0.1.2 (2026-11-10)
 
 ### Features
