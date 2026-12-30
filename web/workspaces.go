@@ -200,68 +200,20 @@ func toDiff(diff *workspace.DiffInfo) data.Diff {
 	return data.Diff{Commits: commits, Stat: diff.Stat, Patch: diff.Diff}
 }
 
-// resolvePromptContent returns the task prompt text.
-// It prefers the inline TaskPrompt field; when empty, reads the prompt file.
-// Absolute paths and path traversal are rejected to keep reads scoped to the workspace.
+// resolvePromptContent returns the task prompt text: the inline prompt, or the
+// content of the prompt file that the run keeps in its task folder. Only the
+// base name of the stored path is used, so the read stays in that folder.
 func resolvePromptContent(ws *run.Run) string {
 	if ws.Task.Agent != nil && ws.Task.Agent.TaskPrompt != "" {
-		// prompt was provided as an inline string argument to the task running command
 		return ws.Task.Agent.TaskPrompt
 	}
-
-	// otherwise, the prompt comes from a workspace file
-	filePath := ws.Task.Source.PromptFile
-	if filePath == "" {
+	name := ws.Task.Source.PromptFile
+	if name == "" {
 		return ""
 	}
-
-	// Reject absolute paths to keep reads scoped to the workspace.
-	// This condition should not happen for a valid task config,
-	// but doing an extra check to avoid any potential failures
-	if filepath.IsAbs(filePath) {
-		slog.Warn("absolute prompt file path rejected", "path", filePath, "workspaceID", ws.ID)
-		return ""
-	}
-
-	// Reject a relative path that escapes the workspace directory.
-	// Another guard against a potentially misconfigured task path
-	// that cli should capture.
-	fullPath, ok := inWorkDir(ws.Dir().Work(), filePath)
-	if !ok {
-		slog.Warn("prompt file path with parent dir rejected", "path", filePath, "workspaceID", ws.ID)
-		return ""
-	}
-
-	content, err := os.ReadFile(fullPath)
+	content, err := os.ReadFile(ws.Dir().TaskFile(filepath.Base(name)))
 	if err != nil {
 		return ""
 	}
-
 	return string(content)
-}
-
-func inWorkDir(workDir, filePath string) (string, bool) {
-	full := filepath.Join(workDir, filePath)
-	if !isInside(workDir, full) {
-		return "", false
-	}
-
-	realDir, err := filepath.EvalSymlinks(workDir)
-	if err != nil {
-		return "", false
-	}
-	realFull, err := filepath.EvalSymlinks(full)
-	if err != nil || !isInside(realDir, realFull) {
-		return "", false
-	}
-
-	return realFull, true
-}
-
-func isInside(dir, path string) bool {
-	rel, err := filepath.Rel(dir, path)
-	if err != nil {
-		return false
-	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
