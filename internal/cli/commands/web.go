@@ -7,6 +7,7 @@ package commands
 import (
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net"
 	"strconv"
@@ -48,7 +49,7 @@ func (c *cmdWeb) Parse(args []string) error {
 	fs.StringVar(&c.uiDir, "ui-dir", "", "read templates and static files from this directory")
 	err := fs.Parse(args)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	if addr == "" {
 		return nil
@@ -60,16 +61,16 @@ func (c *cmdWeb) Parse(args []string) error {
 		}
 	})
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
-		return cmd.Errorf(c, "--addr: %w", err)
+		return cmd.ScopedError(c, fmt.Errorf("--addr: %w", err))
 	}
 	c.port, err = strconv.Atoi(port)
 	if err != nil {
-		return cmd.Errorf(c, "--addr: invalid port %q", port)
+		return cmd.ScopedError(c, fmt.Errorf("--addr: invalid port %q", port))
 	}
 	c.host = host
 	return nil
@@ -77,11 +78,6 @@ func (c *cmdWeb) Parse(args []string) error {
 
 // Run starts the web server and blocks until it stops.
 func (c *cmdWeb) Run(e *cli.Env) error {
-	manager, err := e.Manager()
-	if err != nil {
-		return err
-	}
-
 	env := config.NewEnv(config.Config{
 		Addr:     c.host,
 		Port:     c.port,
@@ -91,5 +87,5 @@ func (c *cmdWeb) Run(e *cli.Env) error {
 
 	e.Print("Dashboard: http://%s\n", env.ServerAddr())
 
-	return web.Serve(e.Context(), env, web.NewModels(manager))
+	return web.Serve(e.Context(), env, web.NewModels(e.Viewer()))
 }

@@ -17,6 +17,7 @@ acl SSL_ports port 443
 acl CONNECT method CONNECT
 
 # Allow CONNECT only to allowlisted domains on SSL ports
+http_access deny CONNECT !SSL_ports
 http_access allow CONNECT SSL_ports allowlist
 
 # Allow HTTP to allowlisted domains

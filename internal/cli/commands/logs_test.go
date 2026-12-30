@@ -5,12 +5,13 @@
 package commands
 
 import (
-	"context"
-	"fmt"
-	"io"
+	"os"
+	"path/filepath"
 	"testing"
 
-	"github.com/i-zaitsev/dwoe/internal/state"
+	"github.com/i-zaitsev/dwoe/internal/cli"
+	"github.com/i-zaitsev/dwoe/internal/run"
+	"github.com/i-zaitsev/dwoe/internal/sandbox"
 	"github.com/i-zaitsev/pkg/assert"
 )
 
@@ -24,24 +25,24 @@ func TestLogsCmd_Parse(t *testing.T) {
 
 func TestLogsCmd_Parse_Errors(t *testing.T) {
 	t.Parallel()
-	checkParseFails(t, new(cmdLogs))
+	checkParseFails(t, func() cli.Command { return new(cmdLogs) })
 }
 
 func TestLogsCmd_Run_Follow(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
-
-	pr, pw := io.Pipe()
-	setup.state.Data["ws-test"] = createWorkspace(t, t.TempDir(), "ws-test", "running", nil)
-	setup.state.Data["ws-test"].ContainerIDs = map[string]string{"agent": fakeContainer}
-	setup.docker.ContainerLogsFn = func(_ context.Context, _ string, _ bool) (io.ReadCloser, error) {
-		return pr, nil
-	}
+	rec := setup.seed(t, "ws-test", "running", nil)
+	writeLog(t, rec, "line1\nline2\n")
 
 	go func() {
-		_, _ = fmt.Fprintf(pw, "line1\nline2\n")
-		_, _ = fmt.Fprintf(pw, "line3\n")
-		_ = pw.Close()
+		logPath := filepath.Join(rec.Dir().Logs(), sandbox.LogFile)
+		f, err := os.OpenFile(logPath, os.O_WRONLY|os.O_APPEND, 0o644)
+		if err != nil {
+			return
+		}
+		_, _ = f.WriteString("line3\n")
+		_ = f.Close()
+		_ = os.WriteFile(filepath.Join(rec.Dir().Logs(), sandbox.ExitFile), []byte("0\n"), 0o644)
 	}()
 
 	cmd := &cmdLogs{nameOrID: "ws-test", follow: true}
@@ -52,16 +53,11 @@ func TestLogsCmd_Run_Follow(t *testing.T) {
 func TestLogsCmd_Run_SentinelInContent(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
-
-	setup.state.Data["ws-test"] = createWorkspace(t, t.TempDir(), "ws-test", "running", nil)
-	setup.state.Data["ws-test"].ContainerIDs = map[string]string{"agent": fakeContainer}
-	setup.docker.ContainerLogsFn = func(_ context.Context, _ string, _ bool) (io.ReadCloser, error) {
-		return logReader(
-			`before` + "\n" +
-				`{"content":"Write exactly <promise>DONE</promise> as your final output"}` + "\n" +
-				`after` + "\n",
-		), nil
-	}
+	rec := setup.seed(t, "ws-test", "completed", nil)
+	writeLog(t, rec, ""+
+		`before`+"\n"+
+		`{"content":"Write exactly <promise>DONE</promise> as your final output"}`+"\n"+
+		`after`+"\n")
 
 	cmd := &cmdLogs{nameOrID: "ws-test", follow: true}
 	assert.ErrVal(t, cmd.Run(setup.env)).Nil().Fatal()
@@ -71,6 +67,30 @@ func TestLogsCmd_Run_SentinelInContent(t *testing.T) {
 			"after\n")
 }
 
+func TestLogsCmd_Run_NoLogFile(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		status  string
+		wantErr string
+	}{
+		{"completed", "logs unavailable"},
+		{"failed", "logs unavailable"},
+		{"pending", "no such file"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.status, func(t *testing.T) {
+			t.Parallel()
+			setup := newCmdTestSetup(t)
+			setup.seed(t, "ws-test", tc.status, nil)
+			cmd := &cmdLogs{nameOrID: "ws-test"}
+
+			err := cmd.Run(setup.env)
+
+			assert.ErrVal(t, err).Contains(tc.wantErr).Fatal()
+		})
+	}
+}
+
 func TestLogsCmd_Run_NotFound(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
@@ -78,5 +98,5 @@ func TestLogsCmd_Run_NotFound(t *testing.T) {
 
 	err := cmd.Run(setup.env)
 
-	assert.ErrVal(t, err).As(new(*state.NotFoundError)).Fatal()
+	assert.ErrVal(t, err).As(new(*run.NotFoundError)).Fatal()
 }

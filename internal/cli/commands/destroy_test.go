@@ -7,7 +7,8 @@ package commands
 import (
 	"testing"
 
-	"github.com/i-zaitsev/dwoe/internal/state"
+	"github.com/i-zaitsev/dwoe/internal/cli"
+	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/pkg/assert"
 	"github.com/i-zaitsev/pkg/cmd"
 )
@@ -39,29 +40,25 @@ func TestDestroyCmd_Parse(t *testing.T) {
 
 func TestDestroyCmd_Parse_Errors(t *testing.T) {
 	t.Parallel()
-	checkParseFails(t, new(cmdDestroy))
+	checkParseFails(t, func() cli.Command { return new(cmdDestroy) })
 }
 
 func TestDestroyCmd_Run_Stopped(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
-	setup.state.Data["ws-1"] = createWorkspace(t, t.TempDir(), "ws-1", "stopped", nil)
-	setup.state.Data["ws-1"].ContainerIDs = map[string]string{"agent": fakeContainer}
-	setup.state.Data["ws-1"].NetworkID = "fake-net"
+	setup.seed(t, "ws-1", "stopped", nil)
 	cmd := &cmdDestroy{nameOrID: "ws-1"}
 
 	assert.ErrVal(t, cmd.Run(setup.env)).Nil().Fatal()
 	assert.ContainsAll(t, setup.stdout.String(), "Destroying workspace:", "Workspace destroyed.")
-	if _, ok := setup.state.Data["ws-1"]; ok {
-		t.Error("workspace should be deleted from state")
-	}
+	_, err := setup.store.Load("ws-1")
+	assert.ErrVal(t, err).As(new(*run.NotFoundError)).Fatal()
 }
 
 func TestDestroyCmd_Run_RunningRequiresForce(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
-	setup.state.Data["ws-1"] = createWorkspace(t, t.TempDir(), "ws-1", "running", nil)
-	setup.state.Data["ws-1"].ContainerIDs = map[string]string{"agent": fakeContainer}
+	setup.seedRunning(t, "ws-1", nil)
 	cmd := &cmdDestroy{nameOrID: "ws-1"}
 
 	err := cmd.Run(setup.env)
@@ -72,28 +69,23 @@ func TestDestroyCmd_Run_RunningRequiresForce(t *testing.T) {
 func TestDestroyCmd_Run_RunningWithForce(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
-	setup.state.Data["ws-1"] = createWorkspace(t, t.TempDir(), "ws-1", "running", nil)
-	setup.state.Data["ws-1"].ContainerIDs = map[string]string{"agent": fakeContainer}
-	setup.state.Data["ws-1"].NetworkID = "fake-net"
+	setup.seedRunning(t, "ws-1", nil)
 	cmd := &cmdDestroy{nameOrID: "ws-1", force: true}
 
 	assert.ErrVal(t, cmd.Run(setup.env)).Nil().Fatal()
-	if _, ok := setup.state.Data["ws-1"]; ok {
-		t.Error("workspace should be deleted from state")
-	}
+	_, err := setup.store.Load("ws-1")
+	assert.ErrVal(t, err).As(new(*run.NotFoundError)).Fatal()
 }
 
 func TestDestroyCmd_Run_All(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
-	dir := t.TempDir()
-	setup.state.Data["ws-1"] = createWorkspace(t, dir, "ws-1", "stopped", nil)
-	setup.state.Data["ws-2"] = createWorkspace(t, dir, "ws-2", "running", nil)
-	setup.state.Data["ws-2"].ContainerIDs = map[string]string{"agent": fakeContainer}
+	setup.seed(t, "ws-1", "stopped", nil)
+	setup.seedRunning(t, "ws-2", nil)
 	cmd := &cmdDestroy{all: true, force: true}
 
 	assert.ErrVal(t, cmd.Run(setup.env)).Nil().Fatal()
-	assert.Zero(t, len(setup.state.Data))
+	assert.Zero(t, setup.count(t))
 }
 
 func TestDestroyCmd_Run_AllWithoutForce(t *testing.T) {
@@ -103,7 +95,7 @@ func TestDestroyCmd_Run_AllWithoutForce(t *testing.T) {
 
 	err := c.Run(setup.env)
 
-	assert.ErrVal(t, err).As(new(*cmd.ArgMissingError)).Fatal()
+	assert.ErrVal(t, err).As(new(*cmd.ErrArgMissing)).Fatal()
 }
 
 func TestDestroyCmd_Run_NotFound(t *testing.T) {
@@ -113,5 +105,5 @@ func TestDestroyCmd_Run_NotFound(t *testing.T) {
 
 	err := cmd.Run(setup.env)
 
-	assert.ErrVal(t, err).As(new(*state.NotFoundError)).Fatal()
+	assert.ErrVal(t, err).As(new(*run.NotFoundError)).Fatal()
 }

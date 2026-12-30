@@ -11,7 +11,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/i-zaitsev/dwoe/internal/cli"
-	"github.com/i-zaitsev/dwoe/internal/workspace"
+	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/pkg/cmd"
 )
 
@@ -35,10 +35,10 @@ func (c *cmdList) Parse(args []string) error {
 	fs.StringVar(&c.format, "format", "table", "output format (table, json)")
 	err := fs.Parse(args)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	if c.format != "table" && c.format != "json" {
-		return cmd.Errorf(c, "%w", &cmd.ArgInvalidError{Name: "format", Value: c.format})
+		return cmd.ScopedError(c, cmd.ArgInvalid("--format "+c.format))
 	}
 	return nil
 }
@@ -47,14 +47,9 @@ func (c *cmdList) Parse(args []string) error {
 func (c *cmdList) Run(e *cli.Env) error {
 	slog.Info("cli: list", "format", c.format)
 
-	manager, err := e.Manager()
+	workspaces, err := e.Viewer().List()
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
-	}
-
-	workspaces, err := manager.List()
-	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
 	if c.format == "table" {
@@ -65,18 +60,19 @@ func (c *cmdList) Run(e *cli.Env) error {
 }
 
 // printTable writes workspaces as a tab-aligned table to stdout.
-func printTable(e *cli.Env, wss []*workspace.Workspace) error {
+func printTable(e *cli.Env, wss []*run.Run) error {
 	if len(wss) == 0 {
 		e.Print("No workspaces found.\n")
 		return nil
 	}
 	tw := tabwriter.NewWriter(e.Stdout(), 0, 4, 2, ' ', tabwriter.TabIndent)
-	_, _ = fmt.Fprintln(tw, "NAME\tID\tSTATUS\tEXIT\tCREATED\tSTARTED\tFINISHED")
+	_, _ = fmt.Fprintln(tw, "NAME\tID\tSTATUS\tRUNTIME\tEXIT\tCREATED\tSTARTED\tFINISHED")
 	for _, ws := range wss {
-		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 			ws.Name,
 			cli.CutIfLong(ws.ID),
 			ws.Status,
+			nameOrDash(ws.RuntimeName()),
 			ws.ExitStatus(),
 			cli.FmtTime(ws.CreatedAt),
 			cli.FmtTime(ws.StartedAt),
@@ -87,8 +83,15 @@ func printTable(e *cli.Env, wss []*workspace.Workspace) error {
 }
 
 // printJSON writes workspaces as indented JSON to stdout.
-func printJSON(e *cli.Env, wss []*workspace.Workspace) error {
+func printJSON(e *cli.Env, wss []*run.Run) error {
 	enc := json.NewEncoder(e.Stdout())
 	enc.SetIndent("", "  ")
 	return enc.Encode(wss)
+}
+
+func nameOrDash(name string) string {
+	if name != "" {
+		return name
+	}
+	return "-"
 }

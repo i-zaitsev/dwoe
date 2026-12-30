@@ -11,11 +11,23 @@ import (
 
 // Generate returns a random name in the form "adjective-adjective-noun".
 func Generate() string {
-	i := rand.IntN(len(adjectives))
-	j := rand.IntN(len(adjectives) - 1)
+	return generate(rand.IntN)
+}
+
+// NewGenerator returns a function that generates the same sequence of names
+// for the same seed.
+func NewGenerator(seed uint64) func() string {
+	r := rand.New(rand.NewPCG(seed, seed))
+	return func() string { return generate(r.IntN) }
+}
+
+// generate builds a name from random numbers below n that intN returns.
+func generate(intN func(n int) int) string {
+	i := intN(len(adjectives))
+	j := intN(len(adjectives) - 1)
 	if j >= i {
 		j++
 	}
-	n := nouns[rand.IntN(len(nouns))]
+	n := nouns[intN(len(nouns))]
 	return adjectives[i] + "-" + adjectives[j] + "-" + n
 }

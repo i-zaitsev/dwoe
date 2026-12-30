@@ -14,11 +14,11 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/i-zaitsev/dwoe/internal/batch"
 	"github.com/i-zaitsev/dwoe/internal/cli"
-	"github.com/i-zaitsev/dwoe/internal/config"
-	"github.com/i-zaitsev/dwoe/internal/workspace"
+	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/pkg/cmd"
 )
 
@@ -27,23 +27,8 @@ import (
 // The subcommand runs multiple tasks in separate workspaces. Each workspace is a standalone
 // copy/checkout of the working repository. The command starts workers and waits for results.
 // At the end of waiting, it reports the number of succeeded and failed workers.
-
-// The loadConfig and ensureRepo injected to enable dependency-free testing.
-// The loadConfig function reads each task file from the dir and ensures they are valid.
-// The ensureRepo function checks if the local repo configured in the task is ready for work.
 type cmdBatch struct {
-	dir        string
-	loadConfig func(taskPath, dataDir string) (*config.Task, error)
-	ensureRepo func(repoPath, userName, userEmail string) error
-}
-
-// newCmdBatch creates an instance of cmdBatch with injected dependencies.
-// Test code creates cmdBatch directly to replace the real functionality with mocks.
-func newCmdBatch() *cmdBatch {
-	return &cmdBatch{
-		loadConfig: loadTaskConfig,
-		ensureRepo: workspace.EnsureRepoReady,
-	}
+	dir string
 }
 
 // Name returns the name of a command.
@@ -57,7 +42,7 @@ func (c *cmdBatch) Parse(args []string) error {
 	fs := cmd.NewFlagSet(c)
 	err := fs.Parse(args)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	c.dir, err = cmd.RequiredArg(c, fs, "directory")
 	if err != nil {
@@ -67,8 +52,7 @@ func (c *cmdBatch) Parse(args []string) error {
 }
 
 // Run launches multiple workers defined in the batch dir.
-// Each worker is expected to implement a single task in the configured repository.
-// At the moment, it is assumed that all tasks work on the same repository.
+// Each worker is expected to implement a single task on its own copy of its source.
 func (c *cmdBatch) Run(e *cli.Env) error {
 	slog.Info("cli: batch", "dir", c.dir)
 
@@ -81,22 +65,18 @@ func (c *cmdBatch) Run(e *cli.Env) error {
 
 	e.Print("batch: discovered %d task(s) in %s\n", len(taskFiles), c.dir)
 
-	slog.Debug("cli: batch", "phase", "resolving source repo")
-	sourceDir, err := c.resolveBatchRepo(taskFiles, e.DataDir(), e.SourceDir())
+	sourceDir, err := c.batchSource(taskFiles, e.DataDir(), e.SourceDir())
 	if err != nil {
 		return err
 	}
 
-	manager, err := e.Manager()
+	runner, err := e.Runner()
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
 	slog.Debug("cli: batch", "phase", "starting tasks")
-	ids, started, err := c.startAll(e, taskFiles)
-	if err != nil {
-		return err
-	}
+	ids, started, notStarted := c.startAll(e, taskFiles)
 
 	slog.Debug("cli: batch saving record", "dataDir", e.DataDir())
 	relPaths := make([]string, len(taskFiles))
@@ -107,111 +87,105 @@ func (c *cmdBatch) Run(e *cli.Env) error {
 		}
 		relPaths[i] = rel
 	}
-	rec := batch.NewRecord(sourceDir, relPaths, ids)
+	rec := batch.NewRecord(e.NewID(), e.Now(), sourceDir, relPaths, ids)
 	if errSave := batch.SaveRecord(e.DataDir(), rec); errSave != nil {
-		return cmd.Errorf(c, "%w", errSave)
+		return cmd.ScopedError(c, errSave)
 	}
 
 	e.Print("Batch ID: %s\n", rec.ID)
 
-	return c.waitAll(e, manager, started)
+	errWait := c.waitAll(e, runner, started)
+	if notStarted > 0 {
+		return cmd.ScopedError(c, fmt.Errorf("%d of %d task(s) did not start", notStarted, len(taskFiles)))
+	}
+	return errWait
 }
 
-// resolveBatchRepo ensures that the repo used by each batch task is ready.
-// It is assumed that all tasks in the batch use the same repo.
-func (c *cmdBatch) resolveBatchRepo(taskFiles []string, dataDir, sourceDir string) (string, error) {
-	var (
-		repoPath string
-		gitUser  config.GitUser
-	)
+// batchSource checks that every task file loads and returns the local source
+// of the first task that has one. The batch record keeps it as information.
+func (c *cmdBatch) batchSource(taskFiles []string, dataDir, sourceDir string) (string, error) {
+	var source string
 	for _, taskFile := range taskFiles {
-		cfg, err := c.loadConfig(taskFile, dataDir)
+		cfg, err := loadTaskConfig(taskFile, dataDir)
 		if err != nil {
-			return "", cmd.Errorf(c, "task file %s: %w", taskFile, err)
+			return "", cmd.ScopedError(c, fmt.Errorf("task file %s: %w", taskFile, err))
 		}
 		cfg.EnsureSource(sourceDir)
-		taskRepoPath := cfg.Source.LocalPath
-		if cfg.Git != nil {
-			gitUser.Name = cfg.Git.Name
-			gitUser.Email = cfg.Git.Email
-		}
-		if repoPath == "" {
-			repoPath = taskRepoPath
-		} else if repoPath != taskRepoPath {
-			return "", cmd.Errorf(c, "subtask repo name mismatch: %s", taskRepoPath)
+		if source == "" {
+			source = cfg.Source.LocalPath
 		}
 	}
-	if repoPath == "" {
-		return "", cmd.Errorf(c, "source repo is not found")
-	}
-	errReady := c.ensureRepo(repoPath, gitUser.Name, gitUser.Email)
-	if errReady != nil {
-		return "", errReady
-	}
-	return repoPath, nil
+	return source, nil
 }
 
 // startAll starts all tasks defined in the dir.
 // Each created workspace is started in a detached mode.
 // The IDs of all tasks are returned in order, including done tasks, so the batch record
 // stays aligned with the task files. The IDs of tasks that were actually started are
-// returned separately.
-func (c *cmdBatch) startAll(e *cli.Env, taskFiles []string) (ids, started []string, err error) {
+// returned separately. A task that fails to start is reported and counted, and the
+// remaining tasks are still started.
+func (c *cmdBatch) startAll(e *cli.Env, taskFiles []string) (ids, started []string, notStarted int) {
 	slog.Debug("cli: batch", "phase", "start-all")
 	for _, tf := range taskFiles {
-		run := &cmdRun{taskPath: tf, detach: true}
-		if errRun := run.Run(e); errRun != nil {
-			if !errors.Is(errRun, workspace.ErrWorkspaceDone) {
-				return nil, nil, cmd.Errorf(c, "%w", errRun)
-			}
-		} else {
-			started = append(started, run.createdID)
+		one := &cmdRun{taskPath: tf, detach: true}
+		errRun := one.Run(e)
+		switch {
+		case errRun == nil:
+			started = append(started, one.createdID)
+		case !errors.Is(errRun, run.ErrWorkspaceDone):
+			notStarted++
+			e.Error("batch: %s: %v\n", tf, errRun)
 		}
-		ids = append(ids, run.createdID)
+		ids = append(ids, one.createdID)
 	}
-	return ids, started, nil
+	return ids, started, notStarted
 }
 
 // waitAll waits for all tasks to complete.
 // The started tasks are running in detached mode. The waiting function creates a polling goroutine
-// for each task. The goroutine blocks until the task completes.
-func (c *cmdBatch) waitAll(e *cli.Env, manager *workspace.Manager, ids []string) error {
+// for each task. The goroutine blocks until the task completes. On interrupt, the tasks are stopped.
+func (c *cmdBatch) waitAll(e *cli.Env, runner *run.Runner, ids []string) error {
 	e.Print("\nWaiting for %d workspace(s)...\n", len(ids))
 
 	type result struct {
 		name   string
 		status string
 	}
-	results := make([]result, len(ids))
+
+	slog.Debug("cli: batch wait all", "total", len(ids))
 
 	var wg sync.WaitGroup
-	slog.Debug("cli: batch wait all", "total", len(ids))
-	for i, id := range ids {
-		wg.Add(1)
-		go func(idx int, id string) {
-			defer wg.Done()
-			ws, err := manager.Get(id)
+	results := make([]result, len(ids))
+	for idx, id := range ids {
+		wg.Go(func() {
+			ws, err := runner.Get(id)
 			if err != nil {
-				results[idx] = result{name: id, status: workspace.StatusFailed}
+				results[idx] = result{name: id, status: run.StatusFailed}
 				return
 			}
-			exitCode, waitErr := manager.Wait(e.Context(), ws.ID)
-			status := workspace.StatusCompleted
+			exitCode, waitErr := runner.Wait(e.Context(), ws.ID)
+			status := run.StatusCompleted
 			if waitErr != nil || exitCode != 0 {
-				status = workspace.StatusFailed
+				status = run.StatusFailed
 			}
-			if err := manager.Cleanup(context.WithoutCancel(e.Context()), ws.ID); err != nil {
+			bgCtx := context.WithoutCancel(e.Context())
+			if e.Context().Err() != nil {
+				if errStop := runner.Stop(bgCtx, ws.ID, 30*time.Second); errStop != nil {
+					slog.Warn("batch: stop on interrupt", "id", ws.ID, "err", errStop)
+				}
+			}
+			if err := runner.Cleanup(bgCtx, ws.ID); err != nil {
 				slog.Warn("batch: cleanup", "id", ws.ID, "err", err)
 			}
 			results[idx] = result{name: ws.Name, status: status}
 			e.Print("  %-24s %s (exit %d)\n", ws.Name, status, exitCode)
-		}(i, id)
+		})
 	}
 	wg.Wait()
 
 	completed, failed := 0, 0
 	for _, r := range results {
-		if r.status == workspace.StatusCompleted {
+		if r.status == run.StatusCompleted {
 			completed++
 		} else {
 			failed++
@@ -223,7 +197,7 @@ func (c *cmdBatch) waitAll(e *cli.Env, manager *workspace.Manager, ids []string)
 	e.Print("\nSummary: %d total, %d completed, %d failed\n", len(results), completed, failed)
 
 	if failed > 0 {
-		return cmd.Errorf(c, "%d of %d workspace(s) failed", failed, len(results))
+		return cmd.ScopedError(c, fmt.Errorf("%d of %d workspace(s) failed", failed, len(results)))
 	}
 
 	return nil

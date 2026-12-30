@@ -8,31 +8,45 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"log/slog"
+	"os"
+	"sync"
+	"time"
 
-	"github.com/i-zaitsev/dwoe/internal/workspace"
+	"github.com/google/uuid"
+	"github.com/i-zaitsev/dwoe/internal/run"
+	"github.com/i-zaitsev/dwoe/internal/sandbox"
 )
 
 // Env is a command execution environment.
 //
 // Each command should print its user-facing output and errors via Env and avoid
 // printing directly to ensure that the commands are decoupled from I/O ops.
-// Additionally, the Env provides a method to construct a workspace manager, which
-// might be a different implementation depending on the context. (E.g., testing.)
+// Additionally, the Env provides the run viewer and runner, which might be
+// different implementations depending on the context. (E.g., testing.)
 //
 // The use of ctx is up to the commands. The main function injects this value, which
 // might enable interruptions and timeouts. By default, a simple [context.Background]
 // is used.
 type Env struct {
-	stdout     io.Writer
-	stderr     io.Writer
-	ctx        context.Context
-	dataDir    string
-	sourceDir  string
-	model      string
-	taskName   string
-	noProxy    bool
-	newManager func() (*workspace.Manager, error)
+	mu        sync.Mutex
+	stdout    io.Writer
+	stderr    io.Writer
+	ctx       context.Context
+	dataDir   string
+	sourceDir string
+	model     string
+	taskName  string
+	noProxy   bool
+	newViewer func() *run.Viewer
+	newRunner func() (*run.Runner, error)
+	// newRuntime, now, newID and newName replace the Docker runtime, the
+	// system clock, random IDs and generated names when they are set.
+	newRuntime func() (sandbox.Runtime, error)
+	now        func() time.Time
+	newID      func() string
+	newName    func() string
+	getenv     func(string) string
+	provider   string
 }
 
 // NewEnv creates an Env that writes to the given stdout and stderr writers.
@@ -41,6 +55,7 @@ func NewEnv(wOut, wErr io.Writer) *Env {
 		stdout: wOut,
 		stderr: wErr,
 		ctx:    context.Background(),
+		getenv: os.Getenv,
 	}
 }
 
@@ -59,19 +74,14 @@ func (e *Env) DataDir() string {
 	return e.dataDir
 }
 
-// Manager returns a new instance.
-// The created instance is immediately used to sync the state of workspaces.
-// If creation or syncing fails, the error is returned.
-func (e *Env) Manager() (*workspace.Manager, error) {
-	m, errNew := e.newManager()
-	if errNew != nil {
-		return nil, errNew
-	}
-	if errSync := m.SyncAll(e.ctx); errSync != nil {
-		slog.Warn("env: sync-all", "err", errSync)
-		return nil, errSync
-	}
-	return m, nil
+// Viewer returns the read-only view of runs. It never talks to the runtime.
+func (e *Env) Viewer() *run.Viewer {
+	return e.newViewer()
+}
+
+// Runner returns the runner that creates, starts and closes runs.
+func (e *Env) Runner() (*run.Runner, error) {
+	return e.newRunner()
 }
 
 // Context returns the environment's context.
@@ -81,11 +91,15 @@ func (e *Env) Context() context.Context {
 
 // Print writes formatted output to stdout.
 func (e *Env) Print(format string, args ...any) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	_, _ = fmt.Fprintf(e.stdout, format, args...)
 }
 
 // Error writes formatted output to stderr.
 func (e *Env) Error(format string, args ...any) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	_, _ = fmt.Fprintf(e.stderr, format, args...)
 }
 
@@ -123,7 +137,74 @@ func (e *Env) TaskName() string { return e.taskName }
 // SetTaskName sets the global task name override.
 func (e *Env) SetTaskName(v string) { e.taskName = v }
 
-// SetNewManager replaces the factory function used to create a workspace manager.
-func (e *Env) SetNewManager(fn func() (*workspace.Manager, error)) {
-	e.newManager = fn
+// SetNewViewer replaces the factory function used to create a run viewer.
+func (e *Env) SetNewViewer(fn func() *run.Viewer) {
+	e.newViewer = fn
+}
+
+// SetNewRunner replaces the factory function used to create a runner.
+func (e *Env) SetNewRunner(fn func() (*run.Runner, error)) {
+	e.newRunner = fn
+}
+
+// SetGetenv replaces the function that reads environment variables.
+func (e *Env) SetGetenv(getenv func(string) string) {
+	e.getenv = getenv
+}
+
+// Provider returns the global provider for tasks that name none.
+func (e *Env) Provider() string { return e.provider }
+
+// SetProvider sets the global provider for tasks that name none.
+func (e *Env) SetProvider(v string) { e.provider = v }
+
+// SetNewRuntime replaces the Docker runtime of the runners that [Run] creates.
+func (e *Env) SetNewRuntime(fn func() (sandbox.Runtime, error)) {
+	e.newRuntime = fn
+}
+
+// SetClock replaces the system clock.
+func (e *Env) SetClock(now func() time.Time) {
+	e.now = now
+}
+
+// SetIDs replaces the source of the IDs of new runs and batches.
+func (e *Env) SetIDs(newID func() string) {
+	e.newID = newID
+}
+
+// SetNames replaces the source of the names of unnamed runs.
+func (e *Env) SetNames(newName func() string) {
+	e.newName = newName
+}
+
+// Now returns the current time of the env.
+func (e *Env) Now() time.Time {
+	if e.now != nil {
+		return e.now()
+	}
+	return time.Now()
+}
+
+// NewID returns a new ID for a run or a batch.
+func (e *Env) NewID() string {
+	if e.newID != nil {
+		return e.newID()
+	}
+	return uuid.New().String()
+}
+
+// runOptions returns the runner options for the sources that are set.
+func (e *Env) runOptions() []run.Option {
+	var opts []run.Option
+	if e.now != nil {
+		opts = append(opts, run.WithClock(e.now))
+	}
+	if e.newID != nil {
+		opts = append(opts, run.WithIDs(e.newID))
+	}
+	if e.newName != nil {
+		opts = append(opts, run.WithNames(e.newName))
+	}
+	return opts
 }

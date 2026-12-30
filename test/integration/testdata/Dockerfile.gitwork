@@ -1,7 +1,10 @@
 FROM alpine:latest
 RUN apk add --no-cache git
 RUN printf '#!/bin/sh\n\
+exec >> /logs/container.log 2>&1\n\
+trap '"'"'echo $? > /logs/exit_code'"'"' EXIT\n\
 cd /workspace\n\
+git config --global --add safe.directory /workspace\n\
 git config --global user.name "Test Agent"\n\
 git config --global user.email "agent@test.dev"\n\
 git config --global init.defaultBranch main\n\

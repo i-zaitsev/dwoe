@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/i-zaitsev/dwoe/internal/cli"
-	"github.com/i-zaitsev/dwoe/internal/workspace"
+	"github.com/i-zaitsev/dwoe/internal/run"
 )
 
 type exitError struct {
@@ -21,48 +21,65 @@ func (e *exitError) Error() string {
 	return fmt.Sprintf("workspace failed with exit code %d", e.code)
 }
 
-func runAttached(e *cli.Env, manager *workspace.Manager, id, name string) error {
+// runAttached prints the log of the run id until it closes, then reports the
+// outcome and removes the sandbox. On interrupt, it stops the run and returns
+// errRunInterrupted.
+func runAttached(e *cli.Env, runner *run.Runner, id, name string) error {
 	ctx := e.Context()
+	logCtx, logCancel := context.WithCancel(ctx)
+	defer logCancel()
 
-	logs, err := manager.Logs(ctx, id, true)
+	logs, err := runner.Logs(logCtx, id, true)
 	if err != nil {
 		slog.Error("run: cannot read running job logs", "err", err)
-		errStop := manager.Stop(context.Background(), id, time.Minute)
-		e.Error("failed to read the logs from attached worker")
+		errStop := runner.Stop(context.Background(), id, time.Minute)
+		e.Error("failed to read the logs from the attached workspace")
 		if errStop != nil {
 			return fmt.Errorf("fatal: cannot stop the workspace: %w", errStop)
 		}
 		return err
 	}
 
+	type waited struct {
+		code int
+		err  error
+	}
+	done := make(chan waited, 1)
+	go func() {
+		code, errWait := runner.Wait(ctx, id)
+		if errWait != nil {
+			logCancel()
+		}
+		done <- waited{code: code, err: errWait}
+	}()
+
 	lines := make(chan string)
-	logCtx, logCancel := context.WithCancel(ctx)
 	go cli.ScanLogs(logCtx, logs, lines)
 
 	for line := range lines {
 		e.Print("%s\n", line)
 	}
 
-	exitCode, waitErr := manager.Wait(ctx, id)
-	logCancel()
+	res := <-done
+	exitCode, waitErr := res.code, res.err
 
 	if ctx.Err() != nil {
 		e.Print("\nInterrupted. Stopping workspace %s...\n", name)
 		bgCtx := context.Background()
-		if errStop := manager.Stop(bgCtx, id, 30*time.Second); errStop != nil {
+		if errStop := runner.Stop(bgCtx, id, 30*time.Second); errStop != nil {
 			slog.Error("run: stop on interrupt", "err", errStop)
 		}
-		if errCleanup := manager.Cleanup(bgCtx, id); errCleanup != nil {
+		if errCleanup := runner.Cleanup(bgCtx, id); errCleanup != nil {
 			slog.Error("run: cleanup on interrupt", "err", errCleanup)
 		}
 		return errRunInterrupted
 	}
 
-	status := workspace.StatusCompleted
+	status := run.StatusCompleted
 	if waitErr != nil || exitCode != 0 {
-		status = workspace.StatusFailed
+		status = run.StatusFailed
 	}
-	if errCleanup := manager.Cleanup(context.Background(), id); errCleanup != nil {
+	if errCleanup := runner.Cleanup(context.Background(), id); errCleanup != nil {
 		slog.Error("run: cleanup", "err", errCleanup)
 	}
 

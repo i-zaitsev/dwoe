@@ -8,17 +8,17 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/i-zaitsev/dwoe/internal/config"
-	"github.com/i-zaitsev/dwoe/internal/state"
+	"github.com/i-zaitsev/dwoe/internal/run"
+	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/testutil"
-	"github.com/i-zaitsev/dwoe/internal/workspace"
 	"github.com/i-zaitsev/pkg/assert"
 )
 
 func TestResolvePromptContent(t *testing.T) {
 	base := t.TempDir()
-	workDir := filepath.Join(base, "workspace")
-	testutil.WriteFile(t, filepath.Join(workDir, "prompt.md"), "file content")
+	testutil.WriteFile(t, filepath.Join(base, "task", "prompt.md"), "file content")
+	testutil.WriteFile(t, filepath.Join(base, "workspace", "prompt.md"), "written by the agent")
+	testutil.WriteFile(t, filepath.Join(base, "outside.md"), "outside the task folder")
 
 	tests := []struct {
 		name       string
@@ -27,22 +27,22 @@ func TestResolvePromptContent(t *testing.T) {
 		want       string
 	}{
 		{"inline_prompt_wins", "inline body", "prompt.md", "inline body"},
-		{"reads_file", "", "prompt.md", "file content"},
+		{"reads_the_task_folder", "", "prompt.md", "file content"},
 		{"missing_file", "", "missing.md", ""},
 		{"empty_when_none", "", "", ""},
-		{"absolute_rejected", "", "/etc/passwd", ""},
-		{"traversal_rejected", "", "../outside.md", ""},
-		{"nested_traversal_rejected", "", "sub/../../outside.md", ""},
+		{"absolute_path_is_not_followed", "", "/etc/passwd", ""},
+		{"traversal_is_not_followed", "", "../outside.md", ""},
+		{"nested_traversal_is_not_followed", "", "sub/../../outside.md", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ws := workspace.New(
-				state.EmptyWorkspace("test-id", "test-ws"),
-				&config.Task{
-					Agent:  &config.Agent{TaskPrompt: tt.taskPrompt},
-					Source: config.Source{PromptFile: tt.promptFile},
+			ws := &run.Run{
+				Record: &run.Record{ID: "test-id", Name: "test-ws"},
+				Task: &task.Config{
+					Agent:  &task.Agent{TaskPrompt: tt.taskPrompt},
+					Source: task.Source{PromptFile: tt.promptFile},
 				},
-			)
+			}
 			ws.BasePath = base
 			assert.Eq(t, resolvePromptContent(ws), tt.want)
 		})

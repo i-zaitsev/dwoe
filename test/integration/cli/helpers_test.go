@@ -15,8 +15,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/i-zaitsev/dwoe/internal/config"
-	"github.com/i-zaitsev/dwoe/internal/config/provider"
+	"github.com/i-zaitsev/dwoe/internal/task"
+	"github.com/i-zaitsev/dwoe/internal/task/provider"
 	"github.com/i-zaitsev/dwoe/internal/testutil"
 )
 
@@ -41,22 +41,20 @@ func runCLI(t *testing.T, args ...string) string {
 
 func writeTaskYAML(t *testing.T, dir, name, image, localPath string) string {
 	t.Helper()
-	return testutil.WriteTaskFile(t, filepath.Join(dir, "task.yaml"), &config.Task{
-		Name:    name,
-		Source:  config.Source{LocalPath: localPath},
-		Agent:   &config.Agent{Provider: provider.Provider{Model: "test"}, Image: image, MaxTurns: 1},
-		Network: config.Network{Name: "clitest-" + name},
+	return testutil.WriteTaskFile(t, filepath.Join(dir, "task.yaml"), &task.Config{
+		Name:   name,
+		Source: task.Source{LocalPath: localPath},
+		Agent:  &task.Agent{Provider: provider.Provider{Model: "test"}, Image: image, MaxTurns: 1},
 	})
 }
 
 func writeBatchTaskYAML(t *testing.T, dir, taskName, image, localPath string) string {
 	t.Helper()
-	return testutil.WriteBatchTaskFile(t, dir, &config.Task{
-		Name:    taskName,
-		Source:  config.Source{LocalPath: localPath},
-		Agent:   &config.Agent{Provider: provider.Provider{Model: "test"}, Image: image, MaxTurns: 1},
-		Network: config.Network{Name: "clitest-batch-" + taskName},
-		Git:     &config.GitUser{Name: "Test", Email: "test@test.dev"},
+	return testutil.WriteBatchTaskFile(t, dir, &task.Config{
+		Name:   taskName,
+		Source: task.Source{LocalPath: localPath},
+		Agent:  &task.Agent{Provider: provider.Provider{Model: "test"}, Image: image, MaxTurns: 1},
+		Git:    &task.GitUser{Name: "Test", Email: "test@test.dev"},
 	})
 }
 
@@ -79,4 +77,17 @@ func destroyAll(t *testing.T, dataDir string) {
 
 func cliArgs(dataDir string, args ...string) []string {
 	return append([]string{"--datadir", dataDir, "--loglevel", "error"}, args...)
+}
+
+// runCLIFail runs the binary, expects it to fail, and returns its stderr.
+func runCLIFail(t *testing.T, args ...string) string {
+	t.Helper()
+	cmd := exec.Command(binaryPath, args...)
+	var outBuf, errBuf strings.Builder
+	cmd.Stdout = &outBuf
+	cmd.Stderr = &errBuf
+	if err := cmd.Run(); err == nil {
+		t.Fatalf("want an error\nstdout: %s\nstderr: %s", outBuf.String(), errBuf.String())
+	}
+	return errBuf.String()
 }

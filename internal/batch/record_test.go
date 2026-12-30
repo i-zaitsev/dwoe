@@ -5,31 +5,36 @@
 package batch
 
 import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/i-zaitsev/dwoe/internal/testutil"
 	"github.com/i-zaitsev/pkg/assert"
 )
 
-func TestBatch_BranchName(t *testing.T) {
+func TestNewRecord(t *testing.T) {
 	t.Parallel()
-	testCases := []struct {
-		want, taskFile string
-	}{
-		{"tasks/agent/boilerplate", "tasks/agent/boilerplate.yaml"},
-		{"backlog/refactor/auth-system", "backlog/refactor/auth-system.yaml"},
-		{"ad-hoc-job", "ad-hoc-job.yaml"},
-		{"01-setup/task", "01-setup/task.yaml"},
-		{"02-api/task", "02-api/task.yaml"},
+	at := time.Date(2026, 3, 3, 12, 0, 0, 0, time.FixedZone("CET", 3600))
+
+	rec := NewRecord("batch-1", at, "/src", []string{"a/task.yaml", "b.yaml"}, []string{"ws-1", "ws-2"})
+
+	want := &Record{
+		ID:        "batch-1",
+		SourceDir: "/src",
+		CreatedAt: "2026-03-03T11:00:00Z",
+		Entries: []Entry{
+			{TaskFile: "a/task.yaml", WorkspaceID: "ws-1"},
+			{TaskFile: "b.yaml", WorkspaceID: "ws-2"},
+		},
 	}
-	for _, tc := range testCases {
-		t.Run(tc.want, func(t *testing.T) {
-			t.Parallel()
-			got := BranchName(tc.taskFile)
-			if diff := cmp.Diff(tc.want, got); diff != "" {
-				t.Errorf("BranchName() mismatch (-want +got):\n%s", diff)
-			}
-		})
+	if diff := cmp.Diff(want, rec); diff != "" {
+		t.Errorf("record mismatch (-want +got):\n%s", diff)
 	}
 }
 
@@ -40,8 +45,8 @@ func TestBatch_SaveRecord(t *testing.T) {
 		SourceDir: "/path/to/source",
 		CreatedAt: "2026-03-03T12:00:00Z",
 		Entries: []Entry{
-			{TaskFile: "task-one.yaml", WorkspaceID: "ws-1", Branch: "agent/one"},
-			{TaskFile: "task-two.yaml", WorkspaceID: "ws-2", Branch: "agent/two"},
+			{TaskFile: "task-one.yaml", WorkspaceID: "ws-1"},
+			{TaskFile: "task-two.yaml", WorkspaceID: "ws-2"},
 		},
 	}
 	dataDir := t.TempDir()
@@ -65,8 +70,8 @@ func TestBatch_LoadRecord(t *testing.T) {
 		SourceDir: "/tmp/source",
 		CreatedAt: "2026-01-15T10:30:00Z",
 		Entries: []Entry{
-			{TaskFile: "tasks/agent/one.yaml", WorkspaceID: "ws-1", Branch: "agent/one"},
-			{TaskFile: "tasks/agent/two.yaml", WorkspaceID: "ws-2", Branch: "agent/two"},
+			{TaskFile: "tasks/agent/one.yaml", WorkspaceID: "ws-1"},
+			{TaskFile: "tasks/agent/two.yaml", WorkspaceID: "ws-2"},
 		},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
@@ -80,7 +85,7 @@ func TestLoadOrCreate(t *testing.T) {
 	id := "test-batch-id"
 
 	t.Run("creates_when_missing", func(t *testing.T) {
-		rec, err := LoadOrCreate(dir, id, "/some/repo")
+		rec, err := LoadOrCreate(dir, id, "/some/repo", time.Now())
 		assert.ErrVal(t, err).Nil().Fatal()
 		assert.Eq(t, id, rec.ID)
 		assert.Eq(t, rec.SourceDir, "/some/repo")
@@ -88,11 +93,11 @@ func TestLoadOrCreate(t *testing.T) {
 	})
 
 	t.Run("loads_existing", func(t *testing.T) {
-		rec, _ := LoadOrCreate(dir, id, "/some/repo")
+		rec, _ := LoadOrCreate(dir, id, "/some/repo", time.Now())
 		rec.Entries = append(rec.Entries, Entry{WorkspaceID: "ws-1"})
 		assert.ErrVal(t, SaveRecord(dir, rec)).Nil().Fatal()
 
-		loaded, err := LoadOrCreate(dir, id, "/some/repo")
+		loaded, err := LoadOrCreate(dir, id, "/some/repo", time.Now())
 		assert.ErrVal(t, err).Nil().Fatal()
 		assert.Eq(t, len(loaded.Entries), 1)
 	})
@@ -123,4 +128,83 @@ func TestBatch_ReadRecords(t *testing.T) {
 	recs, err := ReadRecords("testdata", "batches_many")
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Eq(t, 3, len(recs))
+}
+
+func TestAddEntry_concurrent_keepsAllEntries(t *testing.T) {
+	t.Parallel()
+	dataDir := t.TempDir()
+	const total = 24
+
+	var wg sync.WaitGroup
+	errs := make([]error, total)
+	for i := range total {
+		wg.Go(func() {
+			errs[i] = AddEntry(dataDir, "batch-1", "/src", time.Now(), Entry{WorkspaceID: fmt.Sprintf("ws-%02d", i)})
+		})
+	}
+	wg.Wait()
+
+	for _, err := range errs {
+		assert.ErrVal(t, err).Nil().Fatal()
+	}
+	rec, err := LoadRecord(dataDir, "batch-1")
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Eq(t, rec.SourceDir, "/src")
+	seen := make(map[string]bool)
+	for _, entry := range rec.Entries {
+		seen[entry.WorkspaceID] = true
+	}
+	assert.Eq(t, len(seen), total)
+}
+
+func TestEntry_json_oldKeysAreIgnored(t *testing.T) {
+	t.Parallel()
+
+	var old Record
+	err := json.Unmarshal([]byte(`{"id":"b1","entries":[{"workspace_id":"ws-1","branch":"agent/a","series":"task-a"}]}`), &old)
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Eq(t, old.Entries, []Entry{{WorkspaceID: "ws-1"}})
+
+	data, err := json.Marshal(Entry{TaskFile: "task-b.yaml", WorkspaceID: "ws-2"})
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Eq(t, string(data), `{"task_file":"task-b.yaml","workspace_id":"ws-2"}`)
+}
+
+func TestRecord_invalidID_failsAndTouchesNoFile(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		call func(dataDir string) error
+	}{
+		{
+			name: "add_entry",
+			call: func(dataDir string) error {
+				return AddEntry(dataDir, "../x", "/src", time.Now(), Entry{WorkspaceID: "ws-1"})
+			},
+		},
+		{
+			name: "load_record",
+			call: func(dataDir string) error {
+				_, err := LoadRecord(dataDir, "../x")
+				return err
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dataDir := filepath.Join(t.TempDir(), "data")
+			assert.ErrVal(t, os.MkdirAll(dataDir, 0o755)).Nil().Fatal()
+			outside := filepath.Join(dataDir, "x.json")
+			assert.ErrVal(t, os.WriteFile(outside, []byte(`{"id":"x"}`), 0o644)).Nil().Fatal()
+
+			err := tt.call(dataDir)
+
+			assert.ErrVal(t, err).Contains("invalid batch ID '../x'").Fatal()
+			assert.NoPathExists(t, filepath.Join(dataDir, "batches"))
+			assert.NoPathExists(t, filepath.Join(dataDir, "x.lock"))
+			assert.Eq(t, testutil.ReadFile(t, outside), `{"id":"x"}`)
+		})
+	}
 }

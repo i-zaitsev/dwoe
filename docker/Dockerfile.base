@@ -1,7 +1,7 @@
 # dwoe-base:latest
 #
 # Carries both Anthropic and OpenAI agent CLIs.
-# The images are provider-agnostic: the same image runs Claude Code or Codex depending on AGENT_PROVIDER.
+# The images are provider-agnostic: the same image runs Claude Code or Codex depending on the command dwoe passes.
 # Language images add their toolchain on top of this one.
 # Trixie is used for its modern GCC.
 #

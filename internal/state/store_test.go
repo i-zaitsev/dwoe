@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/pkg/assert"
 )
 
@@ -22,7 +23,7 @@ func TestStore_Save(t *testing.T) {
 	dir := t.TempDir()
 	store := NewStore(dir)
 
-	ws := &Workspace{ID: "test-1", Name: "test-ws", Status: "pending"}
+	ws := &run.Record{ID: "test-1", Name: "test-ws", Status: "pending"}
 
 	assert.ErrVal(t, store.Save(ws)).Nil().Fatal()
 }
@@ -33,7 +34,7 @@ func TestStore_Load(t *testing.T) {
 	dir := t.TempDir()
 	store := NewStore(dir)
 
-	ws := &Workspace{ID: "test-1", Name: "test-ws", Status: "pending"}
+	ws := &run.Record{ID: "test-1", Name: "test-ws", Status: "pending"}
 	assert.ErrVal(t, store.Save(ws)).Nil().Fatal()
 
 	got, err := store.Load("test-1")
@@ -63,8 +64,8 @@ func TestStore_List(t *testing.T) {
 	assert.ErrVal(t, err).Nil().Fatal()
 	assert.Eq(t, len(list), 0)
 
-	assert.ErrVal(t, store.Save(&Workspace{ID: "ws-1", Name: "first"})).Nil().Fatal()
-	assert.ErrVal(t, store.Save(&Workspace{ID: "ws-2", Name: "second"})).Nil().Fatal()
+	assert.ErrVal(t, store.Save(&run.Record{ID: "ws-1", Name: "first"})).Nil().Fatal()
+	assert.ErrVal(t, store.Save(&run.Record{ID: "ws-2", Name: "second"})).Nil().Fatal()
 
 	list, err = store.List()
 	assert.ErrVal(t, err).Nil().Fatal()
@@ -77,7 +78,7 @@ func TestStore_Delete(t *testing.T) {
 	dir := t.TempDir()
 	store := NewStore(dir)
 
-	assert.ErrVal(t, store.Save(&Workspace{ID: "ws-1", Name: "test"})).Nil().Fatal()
+	assert.ErrVal(t, store.Save(&run.Record{ID: "ws-1", Name: "test"})).Nil().Fatal()
 	assert.ErrVal(t, store.Delete("ws-1")).Nil().Fatal()
 
 	_, err := store.Load("ws-1")
@@ -93,27 +94,6 @@ func TestStore_Delete_Idempotent(t *testing.T) {
 	assert.ErrVal(t, store.Delete("nonexistent")).Nil().Fatal()
 }
 
-func TestWorkspace_ExitStatus(t *testing.T) {
-	code := func(n int) *int { return &n }
-
-	tests := []struct {
-		name string
-		ws   Workspace
-		want string
-	}{
-		{"nil exit code", Workspace{}, "pending"},
-		{"nil with error", Workspace{ErrorMsg: "stopped by user"}, "stopped by user"},
-		{"success", Workspace{ExitCode: code(0)}, "success"},
-		{"non-zero", Workspace{ExitCode: code(1)}, "exit code 1"},
-		{"non-zero with message", Workspace{ExitCode: code(137), ErrorMsg: "exit code 137"}, "exit code 137"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Eq(t, tt.ws.ExitStatus(), tt.want)
-		})
-	}
-}
-
 func TestStore_ConcurrentAccess(t *testing.T) {
 	t.Parallel()
 
@@ -122,9 +102,9 @@ func TestStore_ConcurrentAccess(t *testing.T) {
 	n := 100
 
 	var wg sync.WaitGroup
-	for i := 0; i < n; i++ {
+	for i := range n {
 		wg.Go(func() {
-			assert.ErrVal(t, store.Save(&Workspace{
+			assert.ErrVal(t, store.Save(&run.Record{
 				ID:   fmt.Sprintf("ws-%d", i),
 				Name: fmt.Sprintf("name-%d", i),
 			})).Nil()
@@ -143,7 +123,7 @@ func TestStore_ParentID(t *testing.T) {
 	dir := t.TempDir()
 	store := NewStore(dir)
 
-	ws := &Workspace{
+	ws := &run.Record{
 		ID:       "ws-2",
 		Name:     "test",
 		Status:   "pending",
@@ -175,12 +155,12 @@ func TestStore_Update_missingID_returnsNotFound(t *testing.T) {
 	store := NewStore(t.TempDir())
 
 	called := false
-	err := store.Update("nonexistent", func(*Workspace) error {
+	err := store.Update("nonexistent", func(*run.Record) error {
 		called = true
 		return nil
 	})
 
-	var nf *NotFoundError
+	var nf *run.NotFoundError
 	assert.True(t, errors.As(err, &nf))
 	assert.Eq(t, nf.ID, "nonexistent")
 	assert.True(t, !called)
@@ -193,14 +173,14 @@ func TestStore_Update_concurrentStores_keepsBothFields(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	assert.ErrVal(t, NewStore(dir).Save(&Workspace{ID: "ws-1"})).Nil().Fatal()
+	assert.ErrVal(t, NewStore(dir).Save(&run.Record{ID: "ws-1"})).Nil().Fatal()
 	n := 50
 
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		store := NewStore(dir)
-		for i := 0; i < n; i++ {
-			assert.ErrVal(t, store.Update("ws-1", func(ws *Workspace) error {
+		for range n {
+			assert.ErrVal(t, store.Update("ws-1", func(ws *run.Record) error {
 				ws.ErrorMsg = "failed"
 				return nil
 			})).Nil()
@@ -208,8 +188,8 @@ func TestStore_Update_concurrentStores_keepsBothFields(t *testing.T) {
 	})
 	wg.Go(func() {
 		store := NewStore(dir)
-		for i := 0; i < n; i++ {
-			assert.ErrVal(t, store.Update("ws-1", func(ws *Workspace) error {
+		for range n {
+			assert.ErrVal(t, store.Update("ws-1", func(ws *run.Record) error {
 				code := 3
 				ws.ExitCode = &code
 				return nil

@@ -19,7 +19,7 @@ import (
 
 	"github.com/i-zaitsev/dwoe/internal/docker"
 	"github.com/i-zaitsev/dwoe/internal/log"
-	"github.com/i-zaitsev/dwoe/internal/workspace"
+	"github.com/i-zaitsev/dwoe/internal/testutil"
 	"github.com/i-zaitsev/pkg/assert"
 )
 
@@ -74,7 +74,7 @@ func TestCLI_RunAttached(t *testing.T) {
 	dataDir := t.TempDir()
 	t.Cleanup(func() { destroyAll(t, dataDir) })
 
-	taskFile := writeTaskYAML(t, t.TempDir(), "run-attached", basicImage, t.TempDir())
+	taskFile := writeTaskYAML(t, t.TempDir(), "run-attached", basicImage, testutil.GitRepo(t, nil))
 	out := runCLI(t, cliArgs(dataDir, "run", taskFile)...)
 
 	assert.ContainsAll(t, out, "Workspace started:", "test ok", "completed", "exit code 0")
@@ -87,7 +87,7 @@ func TestCLI_CreateStartStopDestroy(t *testing.T) {
 	dataDir := t.TempDir()
 	t.Cleanup(func() { destroyAll(t, dataDir) })
 
-	taskFile := writeTaskYAML(t, t.TempDir(), "lifecycle", basicImage, t.TempDir())
+	taskFile := writeTaskYAML(t, t.TempDir(), "lifecycle", basicImage, testutil.GitRepo(t, nil))
 
 	out := runCLI(t, cliArgs(dataDir, "create", taskFile)...)
 	assert.ContainsAll(t, out, "Workspace created:", "Status: pending")
@@ -115,9 +115,7 @@ func TestCLI_Batch(t *testing.T) {
 	dataDir := t.TempDir()
 	t.Cleanup(func() { destroyAll(t, dataDir) })
 
-	srcDir := t.TempDir()
-	ensureRepo(t, srcDir)
-
+	srcDir := testutil.GitRepo(t, nil)
 	batchDir := t.TempDir()
 	writeBatchTaskYAML(t, batchDir, "alpha", basicImage, srcDir)
 	writeBatchTaskYAML(t, batchDir, "beta", basicImage, srcDir)
@@ -127,55 +125,83 @@ func TestCLI_Batch(t *testing.T) {
 	assert.ContainsAll(t, out, "discovered 2 task(s)", "Batch ID:", "Summary: 2 total, 2 completed, 0 failed")
 }
 
-// Runs a task that produces commits inside the container, then uses
-// "collect" to cherry-pick those commits into a target repository on a new branch.
-// Verifies the branch exists.
-func TestCLI_CollectAfterRun(t *testing.T) {
+// Runs a task that produces commits inside the container. patches exports them
+// as patch files and as an mbox file, and git am applies both forms on the
+// start commit, which is the step that dwoe leaves to the user. collect copies
+// the tree of the workspace without .git. A second call of each stops.
+func TestCLI_PatchesAndCollectAfterRun(t *testing.T) {
 	dataDir := t.TempDir()
 	t.Cleanup(func() { destroyAll(t, dataDir) })
 
-	srcDir := t.TempDir()
-	ensureRepo(t, srcDir)
-
-	taskFile := writeTaskYAML(t, t.TempDir(), "collect-src", gitWorkImage, srcDir)
-	out := runCLI(t, cliArgs(dataDir, "run", taskFile)...)
-	id := parseID(t, out)
-
-	targetRepo := t.TempDir()
-	ensureRepo(t, targetRepo)
-
-	out = runCLI(t, cliArgs(dataDir, "collect", "--repo", targetRepo, "--branch", "feat/test", id)...)
-	assert.ContainsAll(t, out, "Collected", "commit(s)")
-
-	branchOut, err := exec.Command("git", "-C", targetRepo, "branch", "--list", "feat/test").CombinedOutput()
-	assert.ErrVal(t, err).Nil().Fatal()
-	assert.Contains(t, string(branchOut), "feat/test")
-}
-
-// Runs a task that produces commits, then exports them as patch files.
-// Verifies at least one .patch file is created.
-func TestCLI_PatchesAfterRun(t *testing.T) {
-	dataDir := t.TempDir()
-	t.Cleanup(func() { destroyAll(t, dataDir) })
-
-	srcDir := t.TempDir()
-	ensureRepo(t, srcDir)
-
-	taskFile := writeTaskYAML(t, t.TempDir(), "patches-src", gitWorkImage, srcDir)
+	src := testutil.GitRepo(t, map[string]string{"README.md": "source\n"})
+	taskFile := writeTaskYAML(t, t.TempDir(), "collect-src", gitWorkImage, src)
 	out := runCLI(t, cliArgs(dataDir, "run", taskFile)...)
 	id := parseID(t, out)
 
 	outDir := t.TempDir()
 	out = runCLI(t, cliArgs(dataDir, "patches", "--dir", outDir, id)...)
-	assert.ContainsAll(t, out, "Exported", "patch(es)")
+	assert.ContainsAll(t, out, "Wrote 2 patch(es)", "Apply with: git am")
+	patches, err := filepath.Glob(filepath.Join(outDir, "collect-src", "*.patch"))
+	assert.ErrVal(t, err).Nil().Fatal()
+	assert.Len(t, patches, 2)
 
-	patches, _ := filepath.Glob(filepath.Join(outDir, "*.patch"))
-	if len(patches) == 0 {
-		t.Fatalf("no .patch files in %s", outDir)
+	out = runCLI(t, cliArgs(dataDir, "patches", "--dir", outDir, "--mbox", id)...)
+	assert.Contains(t, out, "Wrote 2 patch(es)")
+	mbox := filepath.Join(outDir, "collect-src.mbox")
+
+	for name, files := range map[string][]string{"patch_files": patches, "mbox": {mbox}} {
+		target := cloneOf(t, src)
+		gitIn(t, target, append([]string{"am"}, files...)...)
+		assert.Eq(t, gitIn(t, target, "log", "--format=%s"), "Add tests\nAdd feature\ninitial\n")
+		t.Log("applied", name)
+	}
+
+	filesDir := t.TempDir()
+	out = runCLI(t, cliArgs(dataDir, "collect", "--dir", filesDir, id)...)
+	assert.Contains(t, out, "Copied 3 file(s) of collect-src")
+	copied := filepath.Join(filesDir, "collect-src")
+	entries, err := os.ReadDir(copied)
+	assert.ErrVal(t, err).Nil().Fatal()
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	assert.NoDiff(t, []string{"README.md", "feature.go", "feature_test.go"}, names)
+
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "patches", args: []string{"patches", "--dir", outDir, id}, want: "exists. Nothing written."},
+		{name: "patches_mbox", args: []string{"patches", "--dir", outDir, "--mbox", id}, want: "exists. Nothing written."},
+		{name: "collect", args: []string{"collect", "--dir", filesDir, id}, want: "exists. Nothing written."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Contains(t, runCLIFail(t, cliArgs(dataDir, tt.args...)...), tt.want)
+		})
 	}
 }
 
-func ensureRepo(t *testing.T, dir string) {
+// cloneOf returns a clone of the repository src, at its commit, to apply
+// patches to.
+func cloneOf(t *testing.T, src string) string {
 	t.Helper()
-	assert.ErrVal(t, workspace.EnsureRepoReady(dir, "Test", "test@test.dev")).Nil().Fatal()
+	dir := t.TempDir()
+	gitIn(t, dir, "clone", "--quiet", src, ".")
+	gitIn(t, dir, "config", "user.name", "Test")
+	gitIn(t, dir, "config", "user.email", "test@test.dev")
+	return dir
+}
+
+// gitIn runs git in dir, without signing and hooks, and returns its output.
+func gitIn(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	full := append([]string{"-C", dir, "-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + os.DevNull}, args...)
+	out, err := exec.Command("git", full...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return string(out)
 }

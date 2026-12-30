@@ -5,77 +5,59 @@
 package commands
 
 import (
+	"errors"
+	"fmt"
 	"log/slog"
-	"sync"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/i-zaitsev/dwoe/internal/batch"
 	"github.com/i-zaitsev/dwoe/internal/cli"
 	"github.com/i-zaitsev/dwoe/internal/cli/batchinfo"
+	"github.com/i-zaitsev/dwoe/internal/namegen"
+	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/dwoe/internal/workspace"
 	"github.com/i-zaitsev/pkg/cmd"
 )
 
-// cmdCollect cherry-picks commits from a workspace into a target repo.
+// cmdCollect copies the files of closed runs into new folders.
 //
-// The commits from a completed workspace are cherry-picked into a target git
-// repository on a new branch. Supports a single task/workspace (by name/id)
-// or a batch of tasks (by batch id). Each task is expected to work on a
-// separate branch, which is copied directly into the target repository.
-//
-// See commands.cmdPatches for a more granular approach that collects the
-// work as a list of patch files.
-//
-// The collect function is injected to enable dependency-free testing.
+// It copies a single run (by name or id) or all runs of a batch (by batch
+// id). Each run becomes a new folder named after the run in the output
+// directory, with every file of its workspace but the .git entries. It runs
+// no git, needs no runtime and removes nothing.
 type cmdCollect struct {
 	nameOrID string
-	repo     string
-	branch   string
 	batchID  string
-	collect  func(workspaceDir, targetRepo, branch string) (int, error)
-}
-
-// newCmdCollect creates a new cmdCollect.
-// Test code creates cmdCollect directly to replace the collect function with a mock.
-func newCmdCollect() *cmdCollect {
-	return &cmdCollect{collect: workspace.Collect}
+	dir      string
 }
 
 // Name returns the subcommand name.
 func (c *cmdCollect) Name() string { return "collect" }
-func (c *cmdCollect) Desc() string { return "Collect commits into a repo branch" }
-func (c *cmdCollect) Args() string { return "<name|id> [--batch ID]" }
+func (c *cmdCollect) Desc() string { return "Copy the files of a run into a new folder" }
+func (c *cmdCollect) Args() string { return "[--dir DIR] <name|id> | --batch ID" }
 
-// Parse parses the subcommand arguments.
-// Requires repo and branch for a single mode, or batch for batch mode.
-// The repo mode takes a single branch from a worker.
-// The batch mode locates the previously executed batch tasks and collects all the branches from there.
+// Parse expects exactly one workspace name or id, or a batch id and no name.
 func (c *cmdCollect) Parse(args []string) error {
 	fs := cmd.NewFlagSet(c)
-	fs.StringVar(&c.repo, "repo", "", "path to target git repository")
-	fs.StringVar(&c.branch, "branch", "", "branch name to create")
-	fs.StringVar(&c.batchID, "batch", "", "collect all workspaces from a batch")
+	fs.StringVar(&c.dir, "dir", ".", "directory of the new folder")
+	fs.StringVar(&c.batchID, "batch", "", "copy all runs of a batch")
 	err := fs.Parse(args)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 	if c.batchID != "" {
+		if fs.NArg() > 0 {
+			return cmd.ScopedError(c, errors.New("a name and --batch cannot go together"))
+		}
 		return nil
 	}
-	if c.repo == "" {
-		return cmd.Errorf(c, "flag: %w", &cmd.ArgMissingError{Name: "--repo"})
-	}
-	if c.branch == "" {
-		return cmd.Errorf(c, "flag: %w", &cmd.ArgMissingError{Name: "--branch"})
-	}
-	nameOrID, err := cmd.RequiredArg(c, fs, "name or id")
-	if err != nil {
-		return err
-	}
-	c.nameOrID = nameOrID
-	return nil
+	c.nameOrID, err = oneArg(c, fs, "name or id")
+	return err
 }
 
-// Run collects commits from a single workspace or from all workspaces in a batch.
+// Run copies a single run or all runs of a batch.
 func (c *cmdCollect) Run(e *cli.Env) error {
 	if c.batchID != "" {
 		return c.runBatch(e)
@@ -83,60 +65,131 @@ func (c *cmdCollect) Run(e *cli.Env) error {
 	return c.runSingle(e)
 }
 
-// runSingle collects results from a single worker.
-// The commits are collected as a new branch in the target repository.
+// runSingle copies the files of one closed run.
 func (c *cmdCollect) runSingle(e *cli.Env) error {
-	slog.Info("cli: collect-single", "nameOrID", c.nameOrID, "repo", c.repo, "branch", c.branch)
+	slog.Info("cli: collect-single", "nameOrID", c.nameOrID, "dir", c.dir)
 
-	ws, err := resolveCompletedWorkspace(c, e, c.nameOrID)
+	_, ws, err := viewRun(c, e, c.nameOrID)
 	if err != nil {
 		return err
 	}
 
-	n, err := c.collect(ws.WorkDir(), c.repo, c.branch)
+	n, err := c.copy(e, ws)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
 	if n == 0 {
-		e.Print("No commits to collect from workspace %s.\n", ws.Name)
-	} else {
-		e.Print("Collected %d commit(s) from %s into branch %s\n", n, ws.Name, c.branch)
+		e.Print("No files in workspace %s: %s is empty.\n", ws.Name, c.target(ws.Name))
+		return nil
 	}
-
+	e.Print("Copied %d file(s) of %s to %s\n", n, ws.Name, c.target(ws.Name))
 	return nil
 }
 
-// runBatch collects results from all workspaces in a batch.
-// Each result is collected as a new branch in the target repository.
-// Note that the command does not attempt to merge commits. They are simply added to the target.
+// runBatch copies the files of each run of a batch, one after another. A
+// run that fails is reported, and the others go on.
 func (c *cmdCollect) runBatch(e *cli.Env) error {
-	slog.Info("cli: collect-batch", "batchID", c.batchID)
+	slog.Info("cli: collect-batch", "batchID", c.batchID, "dir", c.dir)
 
 	rec, err := batch.LoadRecord(e.DataDir(), c.batchID)
 	if err != nil {
-		return cmd.Errorf(c, "%w", err)
+		return cmd.ScopedError(c, err)
 	}
 
-	e.Print("Started collecting workspaces:\n")
+	results := batchinfo.Collect(e, rec, func(ws *run.Run) (int, error) { return c.copy(e, ws) })
 
-	var mu sync.Mutex
-	results, err := batchinfo.Collect(e, rec, func(ws *workspace.Workspace, entry batch.Entry) (int, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		return c.collect(ws.WorkDir(), rec.SourceDir, entry.Branch)
-	})
-	if err != nil {
-		return cmd.Errorf(c, "%w", err)
-	}
-
-	ok, failed := batchinfo.Report(e, results, "commit(s)")
-
-	e.Print("\nCollected %d/%d workspaces into %s\n", ok, len(results), rec.SourceDir)
+	e.Print("Copies of batch %s:\n", rec.ID)
+	copied, failed := batchinfo.Report(e, results, "file(s)", "no files")
+	e.Print("\nCopied %d of %d into %s\n", copied, len(results), c.dir)
 
 	if failed > 0 {
-		return cmd.Errorf(c, "%d workspace(s) failed", failed)
+		return cmd.ScopedError(c, fmt.Errorf("%d of %d run(s) were not copied", failed, len(results)))
 	}
-
 	return nil
 }
+
+// copy checks that ws can be copied, makes its new folder and copies the
+// files of its workspace into it. It returns the number of files copied.
+func (c *cmdCollect) copy(e *cli.Env, ws *run.Run) (int, error) {
+	if err := closed(ws); err != nil {
+		return 0, err
+	}
+	if err := namegen.Validate("workspace name", ws.Name); err != nil {
+		return 0, err
+	}
+	target := c.target(ws.Name)
+	inside, err := within(e.DataDir(), target)
+	if err != nil {
+		return 0, err
+	}
+	if inside {
+		return 0, fmt.Errorf("the target %s is inside the dwoe data directory", target)
+	}
+	if err := os.MkdirAll(c.dir, 0o755); err != nil {
+		return 0, err
+	}
+	if err := os.Mkdir(target, 0o755); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return 0, &collectExistsError{target: target}
+		}
+		return 0, err
+	}
+	n, err := workspace.CopyDir(ws.Dir().Work(), target, workspace.CopyOpts{Ignore: []string{".git"}})
+	if err != nil {
+		return n, &copyFailedError{name: ws.Name, target: target, n: n, err: err}
+	}
+	return n, nil
+}
+
+// target returns the new folder of the run name, shown from the current
+// folder when DIR is relative.
+func (c *cmdCollect) target(name string) string {
+	target := filepath.Join(c.dir, name)
+	if filepath.IsAbs(target) || target == ".." || strings.HasPrefix(target, ".."+string(filepath.Separator)) {
+		return target
+	}
+	return "." + string(filepath.Separator) + target
+}
+
+// within reports whether path is dir or lies under it.
+func within(dir, path string) (bool, error) {
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return false, err
+	}
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return false, err
+	}
+	rel, err := filepath.Rel(absDir, absPath)
+	if err != nil {
+		return false, err
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)), nil
+}
+
+// collectExistsError is returned when the new folder of a run exists.
+type collectExistsError struct {
+	target string
+}
+
+func (e *collectExistsError) Error() string {
+	return e.target + " exists. Nothing written. Move it away or pass --dir."
+}
+
+// copyFailedError is returned when a copy stops midway. What was copied
+// stays in target.
+type copyFailedError struct {
+	name   string
+	target string
+	n      int
+	err    error
+}
+
+func (e *copyFailedError) Error() string {
+	return fmt.Sprintf("the copy of %s failed: %v\n%s holds the %d file(s) copied so far. "+
+		"Nothing was removed: move it away before the next try.", e.name, e.err, e.target, e.n)
+}
+
+func (e *copyFailedError) Unwrap() error { return e.err }

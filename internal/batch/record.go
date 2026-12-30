@@ -13,9 +13,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
-	"github.com/google/uuid"
+	"github.com/i-zaitsev/dwoe/internal/namegen"
 	"github.com/i-zaitsev/dwoe/internal/util"
 )
 
@@ -34,37 +35,28 @@ func (r *Record) TotalTasks() int {
 	return len(r.Entries)
 }
 
-// NewRecord creates a new batch record based on the provided tasks and workspace IDs.
-func NewRecord(sourceDir string, taskFiles []string, ids []string) *Record {
+// NewRecord creates a batch record with the given ID and creation time for the provided tasks and workspace IDs.
+func NewRecord(id string, createdAt time.Time, sourceDir string, taskFiles, ids []string) *Record {
 	rec := &Record{
-		ID:        uuid.New().String(),
+		ID:        id,
 		SourceDir: sourceDir,
-		CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		CreatedAt: createdAt.UTC().Format(time.RFC3339),
 		Entries:   make([]Entry, len(taskFiles)),
 	}
 	for i, tf := range taskFiles {
 		rec.Entries[i] = Entry{
 			TaskFile:    tf,
 			WorkspaceID: ids[i],
-			Branch:      BranchName(tf),
 		}
 	}
 	return rec
 }
 
 // Entry represents a single task in a batch of work.
-// Each task works on a branch of a single workspace based on the provided task file.
-// Generally, each task is independent and can be executed in parallel.
+// Each task works in its own workspace based on the provided task file.
 type Entry struct {
 	TaskFile    string `json:"task_file"`
 	WorkspaceID string `json:"workspace_id"`
-	Branch      string `json:"branch"`
-}
-
-// BranchName returns a branch name based on the task file path.
-// The name is the task file path without the .yaml extension.
-func BranchName(taskFile string) string {
-	return strings.TrimSuffix(filepath.ToSlash(taskFile), ".yaml")
 }
 
 // SaveRecord saves the batch work metadata to collect results when the tasks are done.
@@ -86,6 +78,9 @@ func SaveRecord(dataDir string, rec *Record) error {
 // Note that differently from the global lock file, batch metadata is not
 // protected from concurrent access via swap files or locking.
 func LoadRecord(dataDir, id string) (*Record, error) {
+	if err := namegen.Validate("batch ID", id); err != nil {
+		return nil, fmt.Errorf("batch load: %w", err)
+	}
 	return LoadRecordFromFile(filepath.Join(dataDir, "batches", id+".json"))
 }
 
@@ -103,8 +98,8 @@ func LoadRecordFromFile(path string) (*Record, error) {
 }
 
 // LoadOrCreate tries to load a Record to add another related Entry.
-// If the record does not exist, a new one is created.
-func LoadOrCreate(dataDir, id, sourceDir string) (*Record, error) {
+// If the record does not exist, a new one is created with the creation time at.
+func LoadOrCreate(dataDir, id, sourceDir string, at time.Time) (*Record, error) {
 	rec, err := LoadRecord(dataDir, id)
 	if err == nil {
 		return rec, nil
@@ -115,8 +110,35 @@ func LoadOrCreate(dataDir, id, sourceDir string) (*Record, error) {
 	return &Record{
 		ID:        id,
 		SourceDir: sourceDir,
-		CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		CreatedAt: at.UTC().Format(time.RFC3339),
 	}, nil
+}
+
+// AddEntry appends entry to the batch record id, creating the record with sourceDir and the creation time at
+// if it does not exist. The update holds a lock on the record, so entries added at the same time are all kept.
+func AddEntry(dataDir, id, sourceDir string, at time.Time, entry Entry) error {
+	if err := namegen.Validate("batch ID", id); err != nil {
+		return fmt.Errorf("batch add: %w", err)
+	}
+	dir := filepath.Join(dataDir, "batches")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("batch add: %w", err)
+	}
+	lock, err := os.OpenFile(filepath.Join(dir, id+".lock"), os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return fmt.Errorf("batch add: %w", err)
+	}
+	defer func() { _ = lock.Close() }()
+	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return fmt.Errorf("batch add: %w", err)
+	}
+
+	rec, err := LoadOrCreate(dataDir, id, sourceDir, at)
+	if err != nil {
+		return err
+	}
+	rec.Entries = append(rec.Entries, entry)
+	return SaveRecord(dataDir, rec)
 }
 
 func ReadRecords(dataDir, batchSubdir string) ([]*Record, error) {

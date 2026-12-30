@@ -7,7 +7,8 @@ package commands
 import (
 	"testing"
 
-	"github.com/i-zaitsev/dwoe/internal/state"
+	"github.com/i-zaitsev/dwoe/internal/cli"
+	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/pkg/assert"
 )
 
@@ -36,14 +37,13 @@ func TestStopCmd_Parse(t *testing.T) {
 
 func TestStopCmd_Parse_Errors(t *testing.T) {
 	t.Parallel()
-	checkParseFails(t, new(cmdStop))
+	checkParseFails(t, func() cli.Command { return new(cmdStop) })
 }
 
 func TestStopCmd_Run(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
-	setup.state.Data["ws-1"] = createWorkspace(t, t.TempDir(), "ws-1", "running", nil)
-	setup.state.Data["ws-1"].ContainerIDs = map[string]string{"agent": fakeContainer}
+	setup.seedRunning(t, "ws-1", nil)
 	cmd := &cmdStop{nameOrID: "ws-1"}
 
 	assert.ErrVal(t, cmd.Run(setup.env)).Nil().Fatal()
@@ -53,8 +53,7 @@ func TestStopCmd_Run(t *testing.T) {
 func TestStopCmd_Run_Force(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
-	setup.state.Data["ws-1"] = createWorkspace(t, t.TempDir(), "ws-1", "running", nil)
-	setup.state.Data["ws-1"].ContainerIDs = map[string]string{"agent": fakeContainer}
+	setup.seedRunning(t, "ws-1", nil)
 	cmd := &cmdStop{nameOrID: "ws-1", force: true}
 
 	assert.ErrVal(t, cmd.Run(setup.env)).Nil().Fatal()
@@ -68,5 +67,5 @@ func TestStopCmd_Run_NotFound(t *testing.T) {
 
 	err := cmd.Run(setup.env)
 
-	assert.ErrVal(t, err).As(new(*state.NotFoundError)).Fatal()
+	assert.ErrVal(t, err).As(new(*run.NotFoundError)).Fatal()
 }

@@ -7,7 +7,8 @@ package commands
 import (
 	"testing"
 
-	"github.com/i-zaitsev/dwoe/internal/state"
+	"github.com/i-zaitsev/dwoe/internal/cli"
+	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/pkg/assert"
 )
 
@@ -20,13 +21,13 @@ func TestStartCmd_Parse(t *testing.T) {
 
 func TestStartCmd_Parse_Errors(t *testing.T) {
 	t.Parallel()
-	checkParseFails(t, new(cmdStart))
+	checkParseFails(t, func() cli.Command { return new(cmdStart) })
 }
 
 func TestStartCmd_Run(t *testing.T) {
 	t.Parallel()
 	setup := newCmdTestSetup(t)
-	setup.state.Data["ws-1"] = createWorkspace(t, t.TempDir(), "ws-1", "pending", nil)
+	setup.seed(t, "ws-1", "pending", nil)
 	cmd := &cmdStart{nameOrID: "ws-1"}
 
 	assert.ErrVal(t, cmd.Run(setup.env)).Nil().Fatal()
@@ -40,5 +41,5 @@ func TestStartCmd_Run_NotFound(t *testing.T) {
 
 	err := cmd.Run(setup.env)
 
-	assert.ErrVal(t, err).As(new(*state.NotFoundError)).Fatal()
+	assert.ErrVal(t, err).As(new(*run.NotFoundError)).Fatal()
 }
