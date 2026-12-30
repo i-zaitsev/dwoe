@@ -16,6 +16,7 @@ import (
 
 	"github.com/i-zaitsev/dwoe/internal/batch"
 	"github.com/i-zaitsev/dwoe/internal/cli"
+	"github.com/i-zaitsev/dwoe/internal/namegen"
 	"github.com/i-zaitsev/dwoe/internal/run"
 	"github.com/i-zaitsev/dwoe/internal/task"
 	"github.com/i-zaitsev/dwoe/internal/task/provider"
@@ -61,6 +62,11 @@ func (c *cmdFire) Parse(args []string) error {
 	}
 	if c.do != "" && c.work != "" {
 		return cmd.ScopedError(c, cmd.ArgMutuallyExclusive("--do", "--work"))
+	}
+	if c.batchID != "" {
+		if errID := namegen.Validate("batch ID", c.batchID); errID != nil {
+			return cmd.ScopedError(c, errID)
+		}
 	}
 	return nil
 }

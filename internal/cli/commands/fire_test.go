@@ -76,6 +76,7 @@ func TestFireCmd_Parse_Errors(t *testing.T) {
 		{"empty_args", []string{}, "fire: without --repo give --do or --work"},
 		{"model_only", []string{"-m", "sonnet"}, "fire: without --repo give --do or --work"},
 		{"bad_flag", []string{"-badflag"}, "flag provided but not defined"},
+		{"bad_batch_id", []string{"--do", "say ok", "--batch", "../x"}, "fire: invalid batch ID '../x'"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
