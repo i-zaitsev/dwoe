@@ -23,7 +23,7 @@
 
 ### Breaking
 
-- The source is cloned, not copied: untracked or uncommited files are ignored
+- The source is cloned, not copied: untracked or uncommitted files are ignored
 - The `refine` command continues from the parent's commits only
 - The `collect` command copies files without git, losing the `--repo` and `--branch` options
 - Restricted run names and batch IDs: letters, digits, hyphens, underscores, and periods, max 40 chars
