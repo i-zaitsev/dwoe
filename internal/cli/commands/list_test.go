@@ -109,11 +109,14 @@ func TestListCmd_Run_JSON_runtimeAsStored(t *testing.T) {
 	cmd := &cmdList{format: "json"}
 	assert.ErrVal(t, cmd.Run(setup.env)).Nil().Fatal()
 
-	var wss []map[string]any
+	var wss []struct {
+		ID      string `json:"id"`
+		Runtime any    `json:"runtime"`
+	}
 	assert.ErrVal(t, json.Unmarshal(setup.stdout.Bytes(), &wss)).Nil().Fatal()
 	got := make(map[string]any)
 	for _, ws := range wss {
-		got[ws["id"].(string)] = ws["runtime"]
+		got[ws.ID] = ws.Runtime
 	}
 	assert.NoDiff(t, map[string]any{"ws-1": nil, "ws-2": "host", "ws-3": nil}, got)
 }

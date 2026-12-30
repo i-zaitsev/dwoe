@@ -18,7 +18,7 @@ import (
 
 // readers are the three functions that read what the agent did.
 var readers = map[string]func(t *testing.T, dir, base string) error{
-	"changes": func(t *testing.T, dir, base string) error {
+	"changes": func(_ *testing.T, dir, base string) error {
 		_, err := Changes(dir, base)
 		return err
 	},

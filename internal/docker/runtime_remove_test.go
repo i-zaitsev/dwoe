@@ -30,12 +30,12 @@ func TestRuntime_Remove_logDump(t *testing.T) {
 	}{
 		{
 			name:    "no_log_file_is_dumped",
-			prepare: func(t *testing.T, logDir, victim string) {},
+			prepare: func(*testing.T, string, string) {},
 			wantLog: output,
 		},
 		{
 			name: "log_written_by_the_sandbox_is_kept",
-			prepare: func(t *testing.T, logDir, victim string) {
+			prepare: func(t *testing.T, logDir, _ string) {
 				t.Helper()
 				path := filepath.Join(logDir, sandbox.LogFile)
 				assert.ErrVal(t, os.WriteFile(path, []byte("own log\n"), 0o644)).Nil().Fatal()
